@@ -594,7 +594,10 @@ The player was uninstalled from the C64 (IRQ vector back at $EA31).
 
 ## Colour themes, type scale, spacing — 2026-12-04
 - All colours come from one `ui::Palette` (cpp/plugin/Source/Ui.h/.cpp); `ui::palettes()` lists
-  them and **the first is the default: "C64"** (the user's choice). Others kept in code for a
+  them and **the first is the default: "C64"** (the user's choice). C64 is built on the colodore
+  blue `#2e2c9b` and light blue `#706deb`, its lighter shades on the same hue (241°). The first
+  version used the Pepto 2001 / VICE C64-Wiki blues (`#352879`, `#40318d`, `#7869c4`), which the
+  user found too purple. Others kept in code for a
   possible theme menu: Midnight (the old look), Paper, Breadbin, Mist, Graphite, Hi-Fi, and two
   that use only the C64's 16 colours (VIC Paper, VIC Screen). `sidbridge-tests "[.themes]"`
   renders every theme (MSID_THEMES=<dir>). Change a theme with `ui::setPalette()` before the
