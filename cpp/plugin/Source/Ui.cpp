@@ -4,6 +4,66 @@ namespace ui {
 
 using namespace colours;
 
+// ---------------------------------------------------------------- themes
+
+namespace {
+Palette make (const char* name, bool light, std::initializer_list<juce::uint32> c)
+{
+    jassert (c.size() == 31 || c.size() == 33);
+    auto v = c.begin();
+    Palette p;
+    p.name = name;
+    p.light = light;
+    for (auto* f : { &p.bg, &p.panel, &p.field, &p.border, &p.text, &p.bright, &p.dim, &p.label, &p.accent, &p.selBg, &p.selBorder, &p.on, &p.onText, &p.warn, &p.warnBg, &p.err, &p.readyBg, &p.readyBorder, &p.readyText, &p.card, &p.cardBorder, &p.link, &p.soft, &p.divider, &p.switchOn, &p.tagBg, &p.tagLearn, &p.scrim, &p.headerBg, &p.headerText, &p.headerDim })
+        *f = juce::Colour (*v++);
+    p.panelEdge = c.size() == 33 ? juce::Colour (*v++) : juce::Colours::transparentBlack;
+    p.selText = c.size() == 33 ? juce::Colour (*v++) : p.bright;
+    return p;
+}
+} // namespace
+
+const std::vector<Palette>& palettes()
+{
+    // "VIC Paper" and "VIC Screen" use only the C64's own 16 colours (VIC-II, colodore values),
+    // apart from the window-dimming scrim
+    static const std::vector<Palette> all {
+        make ("C64", false, { 0xff352879, 0xff40318d, 0xff2e2368, 0xff7869c4, 0xffc9c2f5, 0xffffffff, 0xffa59ce8, 0xff9a8fe0, 0xffb8afff, 0xff5a4bb0, 0xffb8afff, 0xff9ae29b, 0xff1d3a1d, 0xffe8c26a, 0xff4a3a52, 0xffff8a8a, 0xff2f4a5a, 0xff5aa07a, 0xffb8ecc8, 0xff4a3b9e, 0xff7869c4, 0xffc8c0ff, 0xffd4ceff, 0xff5a4bb0, 0xff7869c4, 0xff4f40a6, 0xff2a1d07, 0x8c000000, 0xff7869c4, 0xffffffff, 0xfff0edff }),
+        make ("Midnight", false, { 0xff1b1d2a, 0xff232639, 0xff1d2033, 0xff343957, 0xffd8dcf0, 0xffffffff, 0xffa3a9c7, 0xff8a91b4, 0xff8f9bff, 0xff3a4170, 0xff6f7cf0, 0xff6fdc8c, 0xff13261a, 0xffffb454, 0xff3a2f1c, 0xffff6b6b, 0xff1f3328, 0xff2f6b45, 0xffa9d9b8, 0xff2a2e47, 0xff454b73, 0xffaab3ff, 0xffc3c8e3, 0xff2c3048, 0xff5b67c9, 0xff2f3557, 0xff2a1d07, 0x8c000000, 0xff131521, 0xffffffff, 0xffc3c8e3 }),
+        make ("Paper", true, { 0xfff3f4f8, 0xffffffff, 0xfff6f7fb, 0xffd5d8e6, 0xff2b2f45, 0xff12142a, 0xff5d6380, 0xff7a8099, 0xff5b67e0, 0xffe3e6ff, 0xff6f7cf0, 0xff2fa65a, 0xffffffff, 0xffc77700, 0xfffff2dc, 0xffd93a3a, 0xffe6f6ec, 0xff9fd6b2, 0xff2c6b44, 0xffffffff, 0xffd5d8e6, 0xff4f5bd5, 0xff474c66, 0xff262b5c, 0xff5b67e0, 0xffe9ebf5, 0xff2a1d07, 0x59000000, 0xff2f3570, 0xffffffff, 0xffd3d7f5 }),
+        make ("Breadbin", true, { 0xffe9e1cf, 0xfff4eedf, 0xfffbf7ee, 0xffcfc3a8, 0xff3d3426, 0xff241d12, 0xff6e6250, 0xff8a7d66, 0xffb5502f, 0xfff0d9c4, 0xffc56a43, 0xff4f8f3a, 0xffffffff, 0xffb86e00, 0xfff8e7c4, 0xffc0392b, 0xffe2ecd2, 0xffa9c48c, 0xff3f6a2c, 0xfffbf7ee, 0xffcfc3a8, 0xffa2482a, 0xff4f4535, 0xff5a482e, 0xffb5502f, 0xffebe2cd, 0xff2a1d07, 0x59201810, 0xff6b5638, 0xfff7efdd, 0xffe2d5b9 }),
+        make ("Mist", true, { 0xffe8eef2, 0xfff7fafc, 0xffffffff, 0xffc9d5de, 0xff263643, 0xff0f1e2a, 0xff566a79, 0xff74889a, 0xff1f9aa8, 0xffd3eef1, 0xff2aa7b5, 0xff2f9e5e, 0xffffffff, 0xffc27400, 0xfffdf0d8, 0xffd0453f, 0xffe1f3e8, 0xff9fd2b2, 0xff2b6644, 0xffffffff, 0xffc9d5de, 0xff18808d, 0xff3c4f5d, 0xff223c47, 0xff1f9aa8, 0xffe3eaef, 0xff2a1d07, 0x59101820, 0xff2c4a57, 0xffffffff, 0xffcfe0e7 }),
+        make ("Graphite", false, { 0xff1c1c1e, 0xff262628, 0xff1f1f21, 0xff3a3a3e, 0xffdcdcde, 0xffffffff, 0xffa5a5ab, 0xff8c8c93, 0xfff2a541, 0xff4a3a22, 0xfff2a541, 0xff6fdc8c, 0xff13261a, 0xffffb454, 0xff3a2f1c, 0xffff6b6b, 0xff1f3328, 0xff2f6b45, 0xffa9d9b8, 0xff2c2c2f, 0xff4a4a50, 0xfff5bd6a, 0xffc8c8cc, 0xff303033, 0xffd18a2e, 0xff333336, 0xff2a1d07, 0x8c000000, 0xff111112, 0xffffffff, 0xffc8c8cc }),
+        make ("Hi-Fi", true, { 0xffcfcfca, 0xffe4e4df, 0xfff2f2ee, 0xffa3a39c, 0xff2b2a26, 0xff121210, 0xff57564f, 0xff6e6c64, 0xffd0661c, 0xfff2d6b0, 0xffc0601c, 0xffe8a33a, 0xff2a1704, 0xffb56a00, 0xfff5e3c0, 0xffb3352b, 0xffefe0bd, 0xffc39a52, 0xff5a3b0e, 0xffecece8, 0xffa3a39c, 0xffa8501a, 0xff3f3e38, 0xff2e1b0f, 0xffd0661c, 0xffd5d5cf, 0xff2a1d07, 0x59000000, 0xff5b3a24, 0xfff3e6d3, 0xffdcc7ab }),
+        make ("VIC Paper", true, { 0xffffffff, 0xffffffff, 0xffffffff, 0xffb2b2b2, 0xff000000, 0xff000000, 0xff4a4a4a, 0xff7b7b7b, 0xff2e2c9b, 0xff2e2c9b, 0xff2e2c9b, 0xff56ac4d, 0xff000000, 0xff8e5029, 0xffedf171, 0xff813338, 0xffffffff, 0xff56ac4d, 0xff4a4a4a, 0xffffffff, 0xffb2b2b2, 0xff2e2c9b, 0xff4a4a4a, 0xff2e2c9b, 0xff2e2c9b, 0xffb2b2b2, 0xff000000, 0x59000000, 0xff2e2c9b, 0xffffffff, 0xffb2b2b2, 0xffb2b2b2, 0xffffffff }),
+        make ("VIC Screen", false, { 0xff2e2c9b, 0xff2e2c9b, 0xff2e2c9b, 0xff706deb, 0xffffffff, 0xffffffff, 0xffb2b2b2, 0xffb2b2b2, 0xff75cec8, 0xff706deb, 0xff706deb, 0xffa9ff9f, 0xff000000, 0xffedf171, 0xff000000, 0xffc46c71, 0xff2e2c9b, 0xffa9ff9f, 0xffa9ff9f, 0xff2e2c9b, 0xff706deb, 0xff75cec8, 0xffb2b2b2, 0xff706deb, 0xff706deb, 0xff000000, 0xff000000, 0x8c000000, 0xff706deb, 0xffffffff, 0xffffffff, 0xff706deb, 0xffffffff }),
+    };
+    return all;
+}
+
+Palette& palette()
+{
+    static Palette current = palettes().front();
+    return current;
+}
+
+void setPalette (const juce::String& name)
+{
+    for (auto& p : palettes())
+        if (p.name.equalsIgnoreCase (name))
+            palette() = p;
+}
+
+juce::Colour selTint()
+{
+    return palette().selText == palette().bright ? palette().selBg : palette().selBg.withAlpha (0.3f);
+}
+
+juce::Colour shade (juce::Colour c, float amount)
+{
+    // white can't get lighter, so it darkens on every theme (the Silence button)
+    return palette().light || c.getPerceivedBrightness() > 0.95f ? c.darker (amount * 0.6f) : c.brighter (amount);
+}
+
 juce::Font font (float size, bool bold)
 {
     return juce::Font (juce::FontOptions (size, bold ? juce::Font::bold : juce::Font::plain));
@@ -28,24 +88,25 @@ LookAndFeel::LookAndFeel()
     setColour (juce::TextButton::buttonColourId, field);
     setColour (juce::TextButton::buttonOnColourId, selBg);
     setColour (juce::TextButton::textColourOffId, text);
-    setColour (juce::TextButton::textColourOnId, bright);
+    setColour (juce::TextButton::textColourOnId, selText);
     setColour (juce::ComboBox::backgroundColourId, field);
     setColour (juce::ComboBox::textColourId, bright);
     setColour (juce::ComboBox::outlineColourId, border);
     setColour (juce::ComboBox::arrowColourId, label);
-    setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff2a2e47));
+    setColour (juce::PopupMenu::backgroundColourId, card);
     setColour (juce::PopupMenu::textColourId, text);
     setColour (juce::PopupMenu::highlightedBackgroundColourId, selBg);
-    setColour (juce::PopupMenu::highlightedTextColourId, bright);
+    setColour (juce::PopupMenu::highlightedTextColourId, selText);
     setColour (juce::TextEditor::backgroundColourId, field);
     setColour (juce::TextEditor::textColourId, bright);
     setColour (juce::TextEditor::outlineColourId, border);
     setColour (juce::TextEditor::focusedOutlineColourId, selBorder);
-    setColour (juce::TextEditor::highlightColourId, selBg);
+    setColour (juce::TextEditor::highlightColourId, selTint());
     setColour (juce::CaretComponent::caretColourId, bright);
     setColour (juce::Label::textColourId, dim);
-    setColour (juce::ToggleButton::textColourId, juce::Colour (0xffc3c8e3));
-    setColour (juce::TooltipWindow::backgroundColourId, juce::Colour (0xff2a2e47));
+    setColour (juce::ToggleButton::textColourId, soft);
+    setColour (juce::ToggleButton::tickDisabledColourId, border);   // the switch's track when off
+    setColour (juce::TooltipWindow::backgroundColourId, card);
     setColour (juce::TooltipWindow::textColourId, text);
     setColour (juce::TooltipWindow::outlineColourId, border);
 }
@@ -81,7 +142,7 @@ void LookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int w, int 
         auto r = s.getLocalBounds().toFloat().reduced (0.5f);
         g.setColour (field);
         g.fillRoundedRectangle (r, 7.0f);
-        g.setColour (selBg);
+        g.setColour (selTint());
         g.fillRoundedRectangle (r.withRight (juce::jmax (r.getX() + 7.0f, pos)), 7.0f);
         g.setColour (border);
         g.drawRoundedRectangle (r, 7.0f, 1.0f);
@@ -100,13 +161,38 @@ void LookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, cons
 {
     auto r = b.getLocalBounds().toFloat().reduced (0.5f);
     auto fill = b.getToggleState() ? b.findColour (juce::TextButton::buttonOnColourId) : base;
-    if (down) fill = fill.brighter (0.15f);
-    else if (over) fill = fill.brighter (0.07f);
+    if (down) fill = shade (fill, 0.15f);
+    else if (over) fill = shade (fill, 0.07f);
     g.setColour (fill);
     g.fillRoundedRectangle (r, 8.0f);
-    auto edge = b.getProperties().getWithDefault ("border", (int) border.getARGB());
+    auto edge = b.getToggleState() && b.getProperties().contains ("borderOn")
+                    ? b.getProperties()["borderOn"]
+                    : b.getProperties().getWithDefault ("border", (int) border.getARGB());
     g.setColour (juce::Colour ((juce::uint32) (int) edge));
     g.drawRoundedRectangle (r, 8.0f, 1.0f);
+}
+
+void LookAndFeel::drawLabel (juce::Graphics& g, juce::Label& l)
+{
+    // as JUCE's, but text is never squeezed sideways to fit (minimum horizontal scale 1)
+    g.fillAll (l.findColour (juce::Label::backgroundColourId));
+    if (l.isBeingEdited())
+        return;
+    auto f = getLabelFont (l);
+    auto area = getLabelBorderSize (l).subtractedFrom (l.getLocalBounds());
+    g.setColour (l.findColour (juce::Label::textColourId).withMultipliedAlpha (l.isEnabled() ? 1.0f : 0.5f));
+    g.setFont (f);
+    g.drawFittedText (l.getText(), area, l.getJustificationType(),
+                      juce::jmax (1, (int) ((float) area.getHeight() / f.getHeight())), 1.0f);
+}
+
+juce::Label* LookAndFeel::createSliderTextBox (juce::Slider& s)
+{
+    auto* l = LookAndFeel_V4::createSliderTextBox (s);
+    l->setFont (font (type::button, true));
+    l->setBorderSize ({ 1, 3, 1, 3 });
+    l->setMinimumHorizontalScale (1.0f);
+    return l;
 }
 
 void LookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
@@ -115,7 +201,7 @@ void LookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, 
     g.setColour (b.findColour (b.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId));
     int padLeft = b.getProperties().getWithDefault ("padLeft", 0);   // room for an icon / dot
     g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (8, 2).withTrimmedLeft (padLeft),
-                      padLeft > 0 ? juce::Justification::centredLeft : juce::Justification::centred, 1);
+                      padLeft > 0 ? juce::Justification::centredLeft : juce::Justification::centred, 1, 1.0f);
 }
 
 void LookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bool over, bool)
@@ -124,14 +210,14 @@ void LookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bo
     auto r = b.getLocalBounds();
     auto sw = r.removeFromLeft (34).withSizeKeepingCentre (34, 20).toFloat();
     bool isOn = b.getToggleState();
-    g.setColour (isOn ? juce::Colour (0xff5b67c9) : border.brighter (over ? 0.1f : 0.0f));
+    g.setColour (isOn ? switchOn : shade (b.findColour (juce::ToggleButton::tickDisabledColourId), over ? 0.1f : 0.0f));
     g.fillRoundedRectangle (sw, 10.0f);
     g.setColour (isOn ? bright : dim);
     g.fillEllipse (isOn ? sw.getRight() - 18.0f : sw.getX() + 2.0f, sw.getY() + 2.0f, 16.0f, 16.0f);
     r.removeFromLeft (8);
     g.setColour (b.findColour (juce::ToggleButton::textColourId));
-    g.setFont (font (12.5f));
-    g.drawFittedText (b.getButtonText(), r, juce::Justification::centredLeft, 2);
+    g.setFont (font (type::body));
+    g.drawFittedText (b.getButtonText(), r, juce::Justification::centredLeft, 2, 1.0f);
 }
 
 void LookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int, int, int, juce::ComboBox& box)
@@ -152,7 +238,8 @@ void LookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int,
 
 void LookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& l)
 {
-    l.setBounds (10, 1, box.getWidth() - 34, box.getHeight() - 2);
+    l.setBounds (12, 1, box.getWidth() - 36, box.getHeight() - 2);   // the chevron sits in the last 24px
+    l.setBorderSize ({});
     l.setFont (getComboBoxFont (box));
 }
 
@@ -174,13 +261,13 @@ void Chip::paintButton (juce::Graphics& g, bool over, bool down)
 {
     auto r = getLocalBounds().toFloat().reduced (0.5f);
     auto fill = selected ? selBg : field;
-    if (down) fill = fill.brighter (0.15f);
-    else if (over) fill = fill.brighter (0.07f);
+    if (down) fill = shade (fill, 0.15f);
+    else if (over) fill = shade (fill, 0.07f);
     g.setColour (fill);
     g.fillRoundedRectangle (r, 7.0f);
     g.setColour (selected ? selBorder : border);
     g.drawRoundedRectangle (r, 7.0f, 1.0f);
-    g.setColour (selected ? bright : dim);
+    g.setColour (selected ? selText : dim);
     auto area = getLocalBounds();
     if (! icon.isEmpty())
     {
@@ -189,8 +276,8 @@ void Chip::paintButton (juce::Graphics& g, bool over, bool down)
         p.applyTransform (p.getTransformToScaleToFit (iconBox.withSizeKeepingCentre (26.0f, 11.0f), true));
         g.strokePath (p, juce::PathStrokeType (1.5f, juce::PathStrokeType::mitered));
     }
-    g.setFont (font (12.0f, true));
-    g.drawFittedText (getButtonText(), area.reduced (4, 0), juce::Justification::centred, 1);
+    g.setFont (font (type::button, true));
+    g.drawFittedText (getButtonText(), area.reduced (4, 0), juce::Justification::centred, 1, 1.0f);
 }
 
 Segmented::Segmented (juce::StringArray labels)
@@ -223,10 +310,16 @@ void Segmented::paint (juce::Graphics& g)
 
 void Segmented::resized()
 {
-    auto r = getLocalBounds().reduced (2);
-    int w = r.getWidth() / juce::jmax (1, (int) chips.size());
+    // separate buttons with a small gap, like every other row of buttons
+    constexpr int gap = 4;
+    auto r = getLocalBounds().reduced (0, 2);   // no side inset: the first and last chips line up with whatever is above or below
+    int n = juce::jmax (1, (int) chips.size());
+    int w = (r.getWidth() - gap * (n - 1)) / n;
     for (size_t i = 0; i < chips.size(); ++i)
+    {
         chips[i]->setBounds (i + 1 == chips.size() ? r : r.removeFromLeft (w));
+        r.removeFromLeft (gap);
+    }
 }
 
 // ---------------------------------------------------------------- knob
@@ -270,26 +363,26 @@ void Knob::paint (juce::Graphics& g)
     }
     auto r = getLocalBounds().withTrimmedTop (diameter);
     g.setColour (bright);
-    g.setFont (font (14.0f, true));
+    g.setFont (font (type::lead, true));
     g.drawText (fmt ? fmt (s.getValue()) : juce::String (s.getValue()), r.removeFromTop (18), juce::Justification::centred);
     g.setColour (dim);
-    g.setFont (font (11.5f));
+    g.setFont (font (type::small));
     g.drawText (label, r.removeFromTop (15), juce::Justification::centred);
     if (hint.isNotEmpty())
     {
         g.setColour (colours::label);
-        g.setFont (font (10.5f));
+        g.setFont (font (type::caption));
         g.drawText (hint, r.removeFromTop (14), juce::Justification::centred);
     }
     auto shown = learning ? juce::String ("Move a control...") : badge;
     if (shown.isNotEmpty())
     {
-        auto f = font (10.0f, true);
+        auto f = font (type::tag, true);
         int w = juce::GlyphArrangement::getStringWidthInt (f, shown) + 12;
         auto b = r.removeFromTop (18).withSizeKeepingCentre (juce::jmin (w, getWidth()), 16).toFloat();
-        g.setColour (learning ? warn : juce::Colour (0xff2f3557));
+        g.setColour (learning ? warn : tagBg);
         g.fillRoundedRectangle (b, 4.0f);
-        g.setColour (learning ? juce::Colour (0xff2a1d07) : juce::Colour (0xffc3c8e3));
+        g.setColour (learning ? tagLearn : soft);
         g.setFont (f);
         g.drawText (shown, b, juce::Justification::centred);
     }
@@ -345,22 +438,29 @@ void VoiceStrip::setVoices (std::vector<Voice> v)
 
 void VoiceStrip::paint (juce::Graphics& g)
 {
-    auto r = getLocalBounds();
-    g.setColour (colours::label);
-    g.setFont (font (11.0f, true));
-    g.drawText ("VOICES", r.removeFromLeft (64), juce::Justification::centredLeft);
+    // tiles fill the whole width, first flush left and last flush right (the row label is the page's)
     if (voices.empty())
         return;
-    int w = r.getWidth() / (int) voices.size();
-    for (auto& v : voices)
+    constexpr int gap = 6;
+    auto r = getLocalBounds();
+    int n = (int) voices.size();
+    int w = (r.getWidth() - gap * (n - 1)) / n;
+    for (size_t i = 0; i < voices.size(); ++i)
     {
-        auto cell = r.removeFromLeft (w).reduced (3, 0).toFloat();
+        auto& v = voices[i];
+        auto cell = (i + 1 == voices.size() ? r : r.removeFromLeft (w)).toFloat();
+        r.removeFromLeft (gap);
         g.setColour (v.on ? on : panel);
         g.fillRoundedRectangle (cell, 8.0f);
+        if (! v.on && ! panelEdge.isTransparent())
+        {
+            g.setColour (panelEdge);
+            g.drawRoundedRectangle (cell.reduced (0.5f), 8.0f, 1.0f);
+        }
         g.setColour (v.on ? onText : colours::label);
-        g.setFont (font (10.0f));
+        g.setFont (font (type::tag));
         g.drawText (v.where, cell.withTrimmedBottom (cell.getHeight() / 2).withTrimmedTop (4), juce::Justification::centred);
-        g.setFont (font (14.0f, true));
+        g.setFont (font (type::lead, true));
         g.drawText (v.note, cell.withTrimmedTop (cell.getHeight() / 2 - 4), juce::Justification::centredTop);
     }
 }
@@ -369,6 +469,11 @@ void Card::paint (juce::Graphics& g)
 {
     g.setColour (panel);
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 12.0f);
+    if (! panelEdge.isTransparent())
+    {
+        g.setColour (panelEdge);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 12.0f, 1.0f);
+    }
     auto r = getLocalBounds().reduced (14);
     if (step > 0)
     {
@@ -377,24 +482,24 @@ void Card::paint (juce::Graphics& g)
         g.setColour (stepDone ? on : border);
         g.fillEllipse (dot);
         g.setColour (stepDone ? onText : text);
-        g.setFont (font (12.0f, true));
+        g.setFont (font (type::small, true));
         g.drawText (stepDone ? juce::String (juce::CharPointer_UTF8 ("\xe2\x9c\x93")) : juce::String (step), dot, juce::Justification::centred);
         head.removeFromLeft (10);
         g.setColour (bright);
-        g.setFont (font (13.5f, true));
+        g.setFont (font (type::lead, true));
         g.drawText (title, head, juce::Justification::centredLeft);
         if (stepNote.isNotEmpty())
         {
-            int tw = juce::GlyphArrangement::getStringWidthInt (font (13.5f, true), title);
+            int tw = juce::GlyphArrangement::getStringWidthInt (font (type::lead, true), title);
             g.setColour (colours::label);
-            g.setFont (font (12.5f));
+            g.setFont (font (type::small));
             g.drawText (stepNote, head.withTrimmedLeft (tw + 6), juce::Justification::centredLeft);
         }
     }
     else
     {
         g.setColour (colours::label);
-        g.setFont (font (11.0f, true));
+        g.setFont (font (type::caption, true));
         g.drawText (title.toUpperCase(), r.removeFromTop (14), juce::Justification::centredLeft);
     }
 }

@@ -591,3 +591,25 @@ The player was uninstalled from the C64 (IRQ vector back at $EA31).
   {~,}/Library/Audio/Plug-Ins: both have the same codes, so a DAW may load either. Rechecked
   about once a second while Setup is open. Tests point the search at an empty folder.
 - Version 0.2.0. Tests: C++ 81 (new: migration, old-install notice), auval, pluginval 10.
+
+## Colour themes, type scale, spacing — 2026-12-04
+- All colours come from one `ui::Palette` (cpp/plugin/Source/Ui.h/.cpp); `ui::palettes()` lists
+  them and **the first is the default: "C64"** (the user's choice). Others kept in code for a
+  possible theme menu: Midnight (the old look), Paper, Breadbin, Mist, Graphite, Hi-Fi, and two
+  that use only the C64's 16 colours (VIC Paper, VIC Screen). `sidbridge-tests "[.themes]"`
+  renders every theme (MSID_THEMES=<dir>). Change a theme with `ui::setPalette()` before the
+  editor is made: components pick some colours up when they are created.
+- Roles, not shades: `bright` = strongest text, `headerBg/Text/Dim` = the band across the top,
+  `panelEdge` = optional panel outline, `selText` = text on a selected button, `shade()` =
+  hover (lighter on dark themes, darker on light ones and on white).
+- Silence is white with the header colour as its text in every theme (the user disliked red).
+- Bug fixed: the look-and-feel returned a fixed 12 pt font for every Label, so every label's own
+  `setFont` was ignored ("VOICE MODE" regular vs painted "OSCILLATOR" bold). Labels now keep
+  their font; slider value boxes (gate, BPM) use the button font.
+- One type scale, `ui::type`: tag 10, caption 11, small 12, button 12 (bold), body 13, lead 14,
+  title 18, heading 20. Text is never squeezed sideways (minimum horizontal scale 1 everywhere);
+  controls are sized from measured text widths instead ("Unison", "1/16T", "as played",
+  "100% gate", "300 BPM", "Volume").
+- Spacing: 4 px between segmented buttons; the selected Play/Setup tab is outlined like chips;
+  VOICE MODE and VOICES share a 76 px label column, and the six voice tiles span exactly the
+  voice-mode row. Output card 190 px (Oscillator 188, Filter 214).

@@ -9,12 +9,67 @@
 
 namespace ui {
 
+/// A colour theme. The names describe roles, not shades: "bright" is the strongest text (white
+/// on a dark theme, near-black on a light one), "field" is where you type or pick, and so on.
+struct Palette
+{
+    juce::String name;
+    bool light = false;
+    juce::Colour bg, panel, field, border, text, bright, dim, label, accent, selBg, selBorder, on, onText,
+        warn, warnBg, err, readyBg, readyBorder, readyText,
+        card,        // popups, tooltips, the About and update cards
+        cardBorder,
+        link,        // "More settings", the About links
+        soft,        // secondary text that should still read easily (Setup notes, MIDI-learn tags)
+        divider,     // the line under the header
+        switchOn,    // a toggle switch that is on
+        tagBg,       // the small "CC74" label under a knob
+        tagLearn,    // text on the amber "Move a control..." tag
+        scrim,       // dims the window behind About / update cards
+        headerBg,    // the band behind the title, tabs and status
+        headerText,  // the title on that band
+        headerDim,   // other text on that band ("Stream C64U audio")
+        panelEdge,   // an outline around each panel (transparent = none)
+        selText;     // text on a selected button (bright in most themes)
+};
+
+/// Every theme, the first being the default.
+const std::vector<Palette>& palettes();
+/// The theme in use. Change it with setPalette() before an editor is created: components pick
+/// some colours up when they are made.
+Palette& palette();
+void setPalette (const juce::String& name);
+
 namespace colours {
-const juce::Colour bg (0xff1b1d2a), panel (0xff232639), field (0xff1d2033), border (0xff343957),
-    text (0xffd8dcf0), bright (0xffffffff), dim (0xffa3a9c7), label (0xff8a91b4), accent (0xff8f9bff),
-    selBg (0xff3a4170), selBorder (0xff6f7cf0), on (0xff6fdc8c), onText (0xff13261a), warn (0xffffb454),
-    warnBg (0xff3a2f1c), err (0xffff6b6b), silenceBg (0xff3a2229), silenceBorder (0xff6b3a44),
-    silenceText (0xffffb3bd), readyBg (0xff1f3328), readyBorder (0xff2f6b45), readyText (0xffa9d9b8);
+inline juce::Colour &bg = palette().bg, &panel = palette().panel, &field = palette().field, &border = palette().border,
+    &text = palette().text, &bright = palette().bright, &dim = palette().dim, &label = palette().label,
+    &accent = palette().accent, &selBg = palette().selBg, &selBorder = palette().selBorder, &on = palette().on,
+    &onText = palette().onText, &warn = palette().warn, &warnBg = palette().warnBg, &err = palette().err,
+    &readyBg = palette().readyBg, &readyBorder = palette().readyBorder, &readyText = palette().readyText,
+    &card = palette().card, &cardBorder = palette().cardBorder, &link = palette().link, &soft = palette().soft,
+    &divider = palette().divider, &switchOn = palette().switchOn, &tagBg = palette().tagBg,
+    &tagLearn = palette().tagLearn, &scrim = palette().scrim, &headerBg = palette().headerBg,
+    &headerText = palette().headerText, &headerDim = palette().headerDim, &panelEdge = palette().panelEdge,
+    &selText = palette().selText;
+}
+
+/// The selection colour as a background for ordinary text (a filling value bar, selected text):
+/// selBg itself, or a tint of it where selBg is too strong for ordinary text to sit on.
+juce::Colour selTint();
+
+/// A hover / pressed shade of c: lighter on a dark theme, darker on a light one.
+juce::Colour shade (juce::Colour c, float amount);
+
+/// The type scale: every piece of text uses one of these sizes.
+namespace type {
+constexpr float tag = 10.0f,      // the small "CC74" tags, voice cell headings
+                caption = 11.0f,  // section headings (bold), knob sub-values
+                small = 12.0f,    // field labels, hints, notes, knob names
+                button = 12.0f,   // every button and chip label (bold)
+                body = 13.0f,     // text fields, menus, switches, About text
+                lead = 14.0f,     // card titles, knob values, the playing note
+                title = 18.0f,    // the SIDwire title, the not-connected banner
+                heading = 20.0f;  // About and update card titles
 }
 
 juce::Font font (float size, bool bold = false);
@@ -30,10 +85,16 @@ public:
     void drawButtonText (juce::Graphics&, juce::TextButton&, bool over, bool down) override;
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&, bool over, bool down) override;
     void drawComboBox (juce::Graphics&, int w, int h, bool down, int bx, int by, int bw, int bh, juce::ComboBox&) override;
-    juce::Font getComboBoxFont (juce::ComboBox&) override { return font (13.0f); }
-    juce::Font getTextButtonFont (juce::TextButton&, int) override { return font (12.5f, true); }
-    juce::Font getPopupMenuFont() override { return font (13.0f); }
-    juce::Font getLabelFont (juce::Label&) override { return font (12.0f); }
+    juce::Font getComboBoxFont (juce::ComboBox&) override { return font (type::body); }
+    juce::Font getTextButtonFont (juce::TextButton&, int) override { return font (type::button, true); }
+    juce::Font getPopupMenuFont() override { return font (type::body); }
+    juce::Font getLabelFont (juce::Label& l) override
+    {
+        // a slider's value box (gate, BPM) reads like a button; other labels keep their own font
+        return dynamic_cast<juce::Slider*> (l.getParentComponent()) != nullptr ? font (type::button, true) : l.getFont();
+    }
+    void drawLabel (juce::Graphics&, juce::Label&) override;
+    juce::Label* createSliderTextBox (juce::Slider&) override;
     void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
     void fillTextEditorBackground (juce::Graphics&, int w, int h, juce::TextEditor&) override;
     void drawTextEditorOutline (juce::Graphics&, int w, int h, juce::TextEditor&) override;

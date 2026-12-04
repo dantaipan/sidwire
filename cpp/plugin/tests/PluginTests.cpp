@@ -1060,3 +1060,42 @@ TEST_CASE ("rename: Setup points out an old SID Bridge plug-in that is still ins
     REQUIRE (waitFor ([&] { return ! notice->isVisible(); }, 5000));
     root.deleteRecursively();
 }
+
+// Every colour theme, for comparing them: Play (arpeggiator over a held chord) and Setup.
+//   MSID_THEMES=/some/dir sidbridge-tests "[.themes]"   ->  <dir>/<theme>-play.png, -setup.png
+TEST_CASE ("theme snapshots", "[.themes]")
+{
+    Rig r ("poly", "oxygen-49-mkv");
+    r.proc.setCurrentProgram (4);
+    r.setPlain ("voice_mode", 6.0f);
+    r.setPlain ("arp_octaves", 2.0f);
+    r.setPlain ("arp_gate", 100.0f);
+    pump (100);
+    for (int n : { 48, 52, 55 })
+        r.midi (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100));
+    REQUIRE (waitFor ([&] { return r.proc.bridge().status().presetName == "Resonant Sweep"; }));
+    juce::File dir (juce::SystemStats::getEnvironmentVariable ("MSID_THEMES", "/tmp/sidwire-themes"));
+    dir.createDirectory();
+    for (auto& theme : ui::palettes())
+    {
+        ui::setPalette (theme.name);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (r.proc.createEditor());
+        auto* editor = dynamic_cast<SidBridgeEditor*> (ed.get());
+        REQUIRE (editor != nullptr);
+        auto shoot = [&] (const juce::String& name) {
+            pump (400);
+            auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            auto out = dir.getChildFile (theme.name.toLowerCase() + "-" + name + ".png");
+            out.deleteFile();
+            juce::FileOutputStream os (out);
+            REQUIRE (juce::PNGImageFormat().writeImageToStream (img, os));
+        };
+        editor->showTab (SidBridgeEditor::Tab::play);
+        shoot ("play");
+        editor->showTab (SidBridgeEditor::Tab::setup);
+        shoot ("setup");
+        editor->showAbout();
+        shoot ("about");
+    }
+    ui::setPalette (ui::palettes().front().name);
+}

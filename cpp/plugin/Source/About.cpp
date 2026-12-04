@@ -11,8 +11,8 @@ AboutPanel::AboutPanel()
     setWantsKeyboardFocus (true);
     for (auto* l : { &juceSite, &agpl, &juceLicence })
     {
-        l->setColour (juce::HyperlinkButton::textColourId, juce::Colour (0xffaab3ff));
-        l->setFont (ui::font (13.0f), false, juce::Justification::centredLeft);
+        l->setColour (juce::HyperlinkButton::textColourId, ui::colours::link);
+        l->setFont (ui::font (ui::type::body), false, juce::Justification::centredLeft);
         addAndMakeVisible (*l);
     }
     close.setComponentID ("aboutClose");
@@ -65,41 +65,41 @@ juce::Rectangle<int> AboutPanel::card() const
 
 void AboutPanel::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colours::black.withAlpha (0.55f));
+    g.fillAll (scrim);
     auto c = card();
-    g.setColour (juce::Colour (0xff2a2e47));
+    g.setColour (ui::colours::card);
     g.fillRoundedRectangle (c.toFloat(), 14.0f);
-    g.setColour (juce::Colour (0xff454b73));
+    g.setColour (cardBorder);
     g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 14.0f, 1.0f);
 
     auto r = c.reduced (28, 24);
     g.setColour (bright);
-    g.setFont (ui::font (22.0f, true));
+    g.setFont (ui::font (ui::type::heading, true));
     g.drawText ("SIDwire", r.removeFromTop (30), juce::Justification::centredLeft);
     g.setColour (dim);
-    g.setFont (ui::font (13.0f));
+    g.setFont (ui::font (ui::type::body));
     g.drawText ("Version " + version(), r.removeFromTop (20), juce::Justification::centredLeft);
     r.removeFromTop (12);
     g.setColour (text);
     g.drawFittedText ("Plays the real SID chips in a C64 Ultimate from MIDI, over your network.",
-                      r.removeFromTop (20), juce::Justification::centredLeft, 1);
+                      r.removeFromTop (20), juce::Justification::centredLeft, 1, 1.0f);
     r.removeFromTop (22);
     g.setColour (label);
-    g.setFont (ui::font (11.0f, true));
+    g.setFont (ui::font (ui::type::caption, true));
     g.drawText ("BUILT WITH JUCE", r.removeFromTop (16), juce::Justification::centredLeft);
     r.removeFromTop (6);
     g.setColour (text);
-    g.setFont (ui::font (13.0f));
+    g.setFont (ui::font (ui::type::body));
     g.drawFittedText ("SIDwire uses the JUCE framework. The JUCE modules are dual-licensed under the "
                       "GNU AGPLv3 and the commercial JUCE licence.",
-                      r.removeFromTop (40), juce::Justification::topLeft, 2);
+                      r.removeFromTop (40), juce::Justification::topLeft, 2, 1.0f);
     r.removeFromTop (6 + 24 + 22);
     g.setColour (label);
-    g.setFont (ui::font (11.0f, true));
+    g.setFont (ui::font (ui::type::caption, true));
     g.drawText ("UPDATES", r.removeFromTop (16), juce::Justification::centredLeft);
     r.removeFromTop (6 + 32 + 4);
     g.setColour (dim);
-    g.setFont (ui::font (12.0f));
+    g.setFont (ui::font (ui::type::small));
     g.drawText (updateStatus, r.removeFromTop (18), juce::Justification::centredLeft);
 }
 
@@ -147,13 +147,14 @@ UpdatePanel::UpdatePanel()
     notes.setReadOnly (true);
     notes.setScrollbarsShown (true);
     notes.setCaretVisible (false);
-    notes.setFont (ui::font (13.0f));
+    notes.setFont (ui::font (ui::type::body));
     notes.setColour (juce::TextEditor::backgroundColourId, field);
     addAndMakeVisible (notes);
     download.setComponentID ("updateDownload");
     skip.setComponentID ("updateSkip");
     later.setComponentID ("updateLater");
     download.setColour (juce::TextButton::buttonColourId, selBg);
+    download.setColour (juce::TextButton::textColourOffId, selText);
     download.getProperties().set ("border", (int) selBorder.getARGB());
     download.onClick = [this] {
         juce::URL (downloadUrl).launchInDefaultBrowser();
@@ -200,19 +201,19 @@ juce::Rectangle<int> UpdatePanel::card() const
 
 void UpdatePanel::paint (juce::Graphics& g)
 {
-    g.fillAll (juce::Colours::black.withAlpha (0.55f));
+    g.fillAll (scrim);
     auto c = card();
-    g.setColour (juce::Colour (0xff2a2e47));
+    g.setColour (ui::colours::card);
     g.fillRoundedRectangle (c.toFloat(), 14.0f);
-    g.setColour (juce::Colour (0xff454b73));
+    g.setColour (cardBorder);
     g.drawRoundedRectangle (c.toFloat().reduced (0.5f), 14.0f, 1.0f);
     auto r = c.reduced (28, 24);
     g.setColour (bright);
-    g.setFont (ui::font (19.0f, true));
+    g.setFont (ui::font (ui::type::heading, true));
     g.drawText (title, r.removeFromTop (28), juce::Justification::centredLeft);
     g.setColour (dim);
-    g.setFont (ui::font (13.0f));
-    g.drawFittedText (subtitle, r.removeFromTop (36), juce::Justification::topLeft, 2);
+    g.setFont (ui::font (ui::type::body));
+    g.drawFittedText (subtitle, r.removeFromTop (36), juce::Justification::topLeft, 2, 1.0f);
 }
 
 void UpdatePanel::resized()

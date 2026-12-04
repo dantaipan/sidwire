@@ -49,7 +49,8 @@ private:
     ui::VoiceStrip voices;
 
     // voice mode bar
-    juce::Label voiceLabel { {}, "VOICE MODE" }, voiceHint, tempoLabel;
+    juce::Label voiceLabel { {}, "VOICE MODE" }, voicesLabel { {}, "VOICES" }, voiceHint, tempoLabel;
+    static constexpr int kRowLabelWidth = 76;   // the VOICE MODE / VOICES column
     ui::Segmented voiceModes { { "Poly", "Mono", "Unison", "Octave", "Fifth", "Chord", "Arp" } };
     juce::ComboBox arpRate, arpPattern;
     ui::Segmented arpOctaves { { "1 oct", "2 oct", "3 oct" } };

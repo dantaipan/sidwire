@@ -65,6 +65,7 @@ PlayPage::PlayPage (SidBridgeProcessor& p) : proc (p)
         if (id >= kCmdLoadPresets)
             shownPresetsVersion = -1;
     };
+    info.setFont (ui::font (ui::type::small));
     info.setJustificationType (juce::Justification::centredRight);
     info.setColour (juce::Label::textColourId, label);
     bannerButton.setVisible (false);
@@ -98,7 +99,7 @@ PlayPage::PlayPage (SidBridgeProcessor& p) : proc (p)
     for (auto* l : { &waveHint, &modeHint, &velocityLabel, &amountLabel })
     {
         l->setColour (juce::Label::textColourId, label);
-        l->setFont (ui::font (11.0f));
+        l->setFont (ui::font (ui::type::small));
         addAndMakeVisible (*l);
     }
     waveHint.setText ("Light two to combine them.", juce::dontSendNotification);
@@ -136,15 +137,19 @@ PlayPage::PlayPage (SidBridgeProcessor& p) : proc (p)
     attachments.push_back (std::make_unique<SliderAttachment> (proc.apvts, "velocity_amount", amount));
     addAndMakeVisible (voices);
 
-    voiceLabel.setFont (ui::font (11.0f, true));
-    voiceLabel.setColour (juce::Label::textColourId, label);
-    addAndMakeVisible (voiceLabel);
+    for (auto* l : { &voiceLabel, &voicesLabel })   // the two row labels, identical
+    {
+        l->setFont (ui::font (ui::type::caption, true));
+        l->setColour (juce::Label::textColourId, label);
+        l->setBorderSize ({});
+        addAndMakeVisible (*l);
+    }
     voiceModes.onChange = [this] (int i) { setChoice ("voice_mode", i); };
     voiceModes.setTooltip ("How notes use the SID voices (right-click: MIDI learn \"next voice mode\")");
     for (int i = 0; i < 7; ++i)
         voiceModes.chip (i).onRightClick = [this, i] { learnMenu ("action:voice_mode_next", voiceModes.chip (i)); };
     addAndMakeVisible (voiceModes);
-    voiceHint.setFont (ui::font (12.0f));
+    voiceHint.setFont (ui::font (ui::type::small));
     voiceHint.setColour (juce::Label::textColourId, label);
     addAndMakeVisible (voiceHint);
     for (auto& rateName : arpRateNames()) arpRate.addItem (rateName, arpRate.getNumItems() + 1);
@@ -170,7 +175,7 @@ PlayPage::PlayPage (SidBridgeProcessor& p) : proc (p)
     attachments.push_back (std::make_unique<SliderAttachment> (proc.apvts, "arp_bpm", arpBpm));
     arpGate.setTextValueSuffix ("% gate");
     arpBpm.setTextValueSuffix (" BPM");
-    tempoLabel.setFont (ui::font (11.5f));
+    tempoLabel.setFont (ui::font (ui::type::small));
     tempoLabel.setColour (juce::Label::textColourId, label);
     tempoLabel.setJustificationType (juce::Justification::centred);
     for (juce::Component* c : { (juce::Component*) &arpRate, (juce::Component*) &arpPattern, (juce::Component*) &arpOctaves,
@@ -180,6 +185,7 @@ PlayPage::PlayPage (SidBridgeProcessor& p) : proc (p)
     goSetup.onClick = [this] { if (onGoToSetup) onGoToSetup(); };
     goSetup.getProperties().set ("border", (int) selBorder.getARGB());
     goSetup.setColour (juce::TextButton::buttonColourId, selBg);
+    goSetup.setColour (juce::TextButton::textColourOffId, selText);
     addChildComponent (goSetup);
     fillPresets();
 }
@@ -458,10 +464,10 @@ void PlayPage::paintOverChildren (juce::Graphics& g)
     g.setColour (bg.withAlpha (0.88f));
     g.fillRoundedRectangle (r.toFloat(), 12.0f);
     g.setColour (bright);
-    g.setFont (ui::font (18.0f, true));
+    g.setFont (ui::font (ui::type::title, true));
     g.drawText ("Not connected yet", r.withTrimmedBottom (r.getHeight() / 2 + 10), juce::Justification::centredBottom);
     g.setColour (dim);
-    g.setFont (ui::font (13.0f));
+    g.setFont (ui::font (ui::type::body));
     g.drawText ("Find your C64 Ultimate on the Setup tab, then come back here to play.",
                 r.withTrimmedTop (r.getHeight() / 2 - 8).withHeight (20), juce::Justification::centred);
 }
@@ -484,17 +490,20 @@ void PlayPage::resized()
     info.setBounds (bar);
     r.removeFromTop (12);
 
-    voices.setBounds (r.removeFromBottom (48));
+    // the voice tiles span exactly the width of the voice-mode row above them
+    auto voiceRow = r.removeFromBottom (48);
+    voicesLabel.setBounds (voiceRow.removeFromLeft (kRowLabelWidth));
+    voices.setBounds (voiceRow);
     r.removeFromBottom (10);
     layoutVoiceBar (r.removeFromBottom (36));
     r.removeFromBottom (10);
 
     auto row = r;
-    osc.setBounds (row.removeFromLeft (196));
+    osc.setBounds (row.removeFromLeft (188));
     row.removeFromLeft (12);
-    filter.setBounds (row.removeFromLeft (228));
+    filter.setBounds (row.removeFromLeft (214));
     row.removeFromLeft (12);
-    out.setBounds (row.removeFromRight (168));
+    out.setBounds (row.removeFromRight (190));   // wide enough for Off / Sustain / Volume
     row.removeFromRight (12);
     env.setBounds (row);
 
@@ -544,19 +553,20 @@ void PlayPage::resized()
 
 void PlayPage::layoutVoiceBar (juce::Rectangle<int> bar)
 {
-    voiceLabel.setBounds (bar.removeFromLeft (84));
-    voiceModes.setBounds (bar.removeFromLeft (412));
-    bar.removeFromLeft (14);
+    // widths fit each control's longest text at full size ("Unison", "1/16T", "as played",
+    // "100% gate", "300 BPM"), so nothing is squeezed or cut off
+    voiceLabel.setBounds (bar.removeFromLeft (kRowLabelWidth));
+    voiceModes.setBounds (bar.removeFromLeft (378));
+    bar.removeFromLeft (12);
     voiceHint.setBounds (bar);
     arpRate.setBounds (bar.removeFromLeft (76));
     bar.removeFromLeft (6);
-    arpPattern.setBounds (bar.removeFromLeft (104));
+    arpPattern.setBounds (bar.removeFromLeft (92));
     bar.removeFromLeft (6);
-    arpOctaves.setBounds (bar.removeFromLeft (112));
+    arpOctaves.setBounds (bar.removeFromLeft (118));
     bar.removeFromLeft (6);
-    auto rest = bar;
-    arpGate.setBounds (rest.removeFromLeft (rest.getWidth() / 2 - 3));
-    rest.removeFromLeft (6);
-    arpBpm.setBounds (rest);
-    tempoLabel.setBounds (rest);
+    arpGate.setBounds (bar.removeFromLeft (76));
+    bar.removeFromLeft (6);
+    arpBpm.setBounds (bar);   // to the row's right edge, where the last voice tile ends
+    tempoLabel.setBounds (arpBpm.getBounds());
 }

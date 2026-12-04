@@ -20,15 +20,15 @@ SetupPage::SetupPage (SidBridgeProcessor& p) : proc (p)
     for (auto* l : { &addressLabel, &passwordLabel, &basesLabel, &viaLabel, &videoLabel, &profileLabel, &notePortLabel,
                      &encoderPortLabel, &layoutLabel, &targetLabel, &presetsLabel })
     {
-        l->setFont (ui::font (11.5f));
+        l->setFont (ui::font (ui::type::small));
         l->setColour (juce::Label::textColourId, dim);
         l->setBorderSize ({});
         addAndMakeVisible (*l);
     }
     for (auto* l : { &findText, &c64Info, &mappings, &presetsName })
     {
-        l->setFont (ui::font (l == &mappings ? 11.5f : 12.0f));
-        l->setColour (juce::Label::textColourId, juce::Colour (0xffc3c8e3));
+        l->setFont (ui::font (ui::type::small));
+        l->setColour (juce::Label::textColourId, soft);
         l->setJustificationType (l == &presetsName ? juce::Justification::centredLeft : juce::Justification::topLeft);
         l->setBorderSize ({ 2, 2, 2, 2 });
         addAndMakeVisible (*l);
@@ -42,7 +42,8 @@ SetupPage::SetupPage (SidBridgeProcessor& p) : proc (p)
     bases.setTooltip ("SID base addresses, e.g. D400,D420");
     for (auto* t : { &host, &password, &bases })
     {
-        t->setFont (ui::font (13.0f));
+        t->setFont (ui::font (ui::type::body));
+        t->setColour (juce::TextEditor::textColourId, bright);   // set before the window's look and feel arrives
         t->setIndents (10, 8);
         t->onReturnKey = [this] { pushSettings(); };
         t->onFocusLost = [this] { pushSettings(); };
@@ -52,10 +53,10 @@ SetupPage::SetupPage (SidBridgeProcessor& p) : proc (p)
     find.setTooltip ("Search your network for C64 Ultimates (about 3 seconds)");
     find.getProperties().set ("border", (int) selBorder.getARGB());
     find.setColour (juce::TextButton::buttonColourId, selBg);
-    find.setColour (juce::TextButton::textColourOffId, bright);
+    find.setColour (juce::TextButton::textColourOffId, selText);
     find.onClick = [this] { startFind(); };
     addAndMakeVisible (find);
-    more.setColour (juce::TextButton::textColourOffId, juce::Colour (0xffaab3ff));
+    more.setColour (juce::TextButton::textColourOffId, link);
     more.getProperties().set ("border", 0);
     more.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
     more.onClick = [this] { showMore = ! showMore; resized(); };
@@ -123,7 +124,7 @@ SetupPage::SetupPage (SidBridgeProcessor& p) : proc (p)
             dm->setAudioDeviceSetup (setup, true);
         }
     };
-    audioOutLabel.setFont (ui::font (11.5f));
+    audioOutLabel.setFont (ui::font (ui::type::small));
     audioOutLabel.setColour (juce::Label::textColourId, dim);
     audioOutLabel.setBorderSize ({});
     bool standaloneApp = standalone::deviceManager() != nullptr;
@@ -519,11 +520,11 @@ void SetupPage::paint (juce::Graphics& g)
     if (ready)
         r.removeFromRight (180);
     g.setColour (bright);
-    g.setFont (ui::font (14.0f, true));
+    g.setFont (ui::font (ui::type::lead, true));
     g.drawText (readyTitle, r.removeFromTop (r.getHeight() / 2), juce::Justification::bottomLeft);
     g.setColour (ready ? readyText : dim);
-    g.setFont (ui::font (12.0f));
-    g.drawFittedText (readyLine, r, juce::Justification::topLeft, 1);
+    g.setFont (ui::font (ui::type::small));
+    g.drawFittedText (readyLine, r, juce::Justification::topLeft, 1, 1.0f);
 }
 
 void SetupPage::resized()

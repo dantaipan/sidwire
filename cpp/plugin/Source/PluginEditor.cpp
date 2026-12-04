@@ -27,6 +27,7 @@ SidBridgeEditor::SidBridgeEditor (SidBridgeProcessor& p)
         t->getProperties().set ("border", 0);
         t->setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
         t->setColour (juce::TextButton::buttonOnColourId, selBg);
+        t->getProperties().set ("borderOn", (int) selBorder.getARGB());   // outlined when selected, like chips
         t->setColour (juce::TextButton::textColourOffId, dim);
         addAndMakeVisible (*t);
     }
@@ -42,6 +43,9 @@ SidBridgeEditor::SidBridgeEditor (SidBridgeProcessor& p)
     addAndMakeVisible (statusPill);
 
     stream.setComponentID ("stream");
+    stream.setColour (juce::ToggleButton::textColourId, headerDim);
+    if (border == headerBg)   // the usual off track would vanish into the header
+        stream.setColour (juce::ToggleButton::tickDisabledColourId, field);
     stream.setTooltip ("Play the C64U's own audio out of SIDwire, streamed over the network (adds about 30-40 ms). "
                        "It takes the stream over from other apps such as PS64.");
     stream.onClick = [this] {
@@ -54,9 +58,10 @@ SidBridgeEditor::SidBridgeEditor (SidBridgeProcessor& p)
     silence.setComponentID ("silence");
     silence.setButtonText ("Silence");
     silence.setTooltip ("Stop every note on the C64 now (volume comes back with the next note). Right-click: MIDI learn.");
-    silence.setColour (juce::TextButton::buttonColourId, silenceBg);
-    silence.setColour (juce::TextButton::textColourOffId, silenceText);
-    silence.getProperties().set ("border", (int) silenceBorder.getARGB());
+    // white with the header's colour as its text, in every theme: it stands out on any header
+    silence.setColour (juce::TextButton::buttonColourId, juce::Colours::white);
+    silence.setColour (juce::TextButton::textColourOffId, headerBg);
+    silence.getProperties().set ("border", (int) juce::Colours::white.getARGB());
     silence.onClick = [this] { proc.bridge().panic(); };
     silence.onRightClick = [this] { play.learnMenu ("action:panic", silence); };
     addAndMakeVisible (silence);
@@ -145,13 +150,15 @@ void SidBridgeEditor::timerCallback()
 void SidBridgeEditor::paint (juce::Graphics& g)
 {
     g.fillAll (bg);
-    g.setColour (bright);
-    g.setFont (ui::font (18.0f, true));
+    g.setColour (headerBg);
+    g.fillRect (0, 0, getWidth(), 56);
+    g.setColour (headerText);
+    g.setFont (ui::font (ui::type::title, true));
     g.drawText ("SIDwire", 20, 0, 120, 56, juce::Justification::centredLeft);
     auto tabs = playTab.getBounds().getUnion (setupTab.getBounds()).expanded (3).toFloat();
     g.setColour (panel);
     g.fillRoundedRectangle (tabs, 8.0f);
-    g.setColour (juce::Colour (0xff2c3048));
+    g.setColour (divider);
     g.fillRect (0, 56, getWidth(), 1);
 }
 
