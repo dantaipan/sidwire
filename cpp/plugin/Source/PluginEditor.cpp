@@ -6,11 +6,56 @@ namespace {
 const juce::String kDot (juce::CharPointer_UTF8 (" \xc2\xb7 "));
 }
 
-SidBridgeEditor::SidBridgeEditor (SidBridgeProcessor& p)
-    : AudioProcessorEditor (p), proc (p), play (p), setup (p)
-{
-    setLookAndFeel (&laf);
+// ---------------------------------------------------------------- frame
 
+SidBridgeEditor::SidBridgeEditor (SidBridgeProcessor& p)
+    : AudioProcessorEditor (p), proc (p)
+{
+    ui::loadSavedTheme();   // another copy of SIDwire may have changed it since
+    laf.applyPalette();
+    setLookAndFeel (&laf);
+    themeEvents->addChangeListener (this);
+    makeContent ({});
+    setSize (960, 600);
+}
+
+SidBridgeEditor::~SidBridgeEditor()
+{
+    themeEvents->removeChangeListener (this);
+    content.reset();
+    setLookAndFeel (nullptr);
+}
+
+void SidBridgeEditor::makeContent (std::optional<Tab> tab)
+{
+    content.reset();   // before the new one is made: both would talk to the bridge
+    content = std::make_unique<EditorContent> (proc);
+    if (tab)
+        content->showTab (*tab);
+    addAndMakeVisible (*content);
+    content->setBounds (getLocalBounds());
+    tooltips.toFront (false);
+}
+
+void SidBridgeEditor::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    auto tab = content->currentTab();
+    laf.applyPalette();
+    makeContent (tab);
+    sendLookAndFeelChange();
+}
+
+void SidBridgeEditor::resized()
+{
+    if (content != nullptr)
+        content->setBounds (getLocalBounds());
+}
+
+// ---------------------------------------------------------------- contents
+
+EditorContent::EditorContent (SidBridgeProcessor& p)
+    : proc (p), play (p), setup (p)
+{
     title.setComponentID ("title");
     title.setTooltip ("About SIDwire");
     title.getProperties().set ("border", 0);
@@ -83,24 +128,23 @@ SidBridgeEditor::SidBridgeEditor (SidBridgeProcessor& p)
     startTimerHz (15);
 }
 
-SidBridgeEditor::~SidBridgeEditor()
+EditorContent::~EditorContent()
 {
     stopTimer();
-    setLookAndFeel (nullptr);
 }
 
-void SidBridgeEditor::showAbout()
+void EditorContent::showAbout()
 {
     about.setVisible (true);
     about.toFront (true);
 }
 
-void SidBridgeEditor::checkForUpdates()
+void EditorContent::checkForUpdates()
 {
     updateChecker->check (true);
 }
 
-void SidBridgeEditor::showTab (Tab t)
+void EditorContent::showTab (Tab t)
 {
     tab = t;
     play.setVisible (t == Tab::play);
@@ -111,7 +155,7 @@ void SidBridgeEditor::showTab (Tab t)
         setup.autoFindIfNeeded();
 }
 
-void SidBridgeEditor::timerCallback()
+void EditorContent::timerCallback()
 {
     if (auto o = updateChecker->takeOutcome())
     {
@@ -147,7 +191,7 @@ void SidBridgeEditor::timerCallback()
     repaint (statusPill.getBounds().expanded (2));
 }
 
-void SidBridgeEditor::paint (juce::Graphics& g)
+void EditorContent::paint (juce::Graphics& g)
 {
     g.fillAll (bg);
     g.setColour (headerBg);
@@ -162,7 +206,7 @@ void SidBridgeEditor::paint (juce::Graphics& g)
     g.fillRect (0, 56, getWidth(), 1);
 }
 
-void SidBridgeEditor::paintOverChildren (juce::Graphics& g)
+void EditorContent::paintOverChildren (juce::Graphics& g)
 {
     // the status dot inside the pill
     auto b = statusPill.getBounds();
@@ -173,7 +217,7 @@ void SidBridgeEditor::paintOverChildren (juce::Graphics& g)
     g.fillEllipse ((float) b.getX() + 12.0f, (float) b.getCentreY() - 4.0f, 8.0f, 8.0f);
 }
 
-void SidBridgeEditor::resized()
+void EditorContent::resized()
 {
     auto head = getLocalBounds().removeFromTop (56).reduced (20, 0);
     title.setBounds (head.removeFromLeft (120).reduced (0, 10));

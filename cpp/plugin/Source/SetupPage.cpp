@@ -18,7 +18,7 @@ SetupPage::SetupPage (SidBridgeProcessor& p) : proc (p)
     playing.setStep (3, false, "(optional)");
 
     for (auto* l : { &addressLabel, &passwordLabel, &basesLabel, &viaLabel, &videoLabel, &profileLabel, &notePortLabel,
-                     &encoderPortLabel, &layoutLabel, &targetLabel, &presetsLabel })
+                     &encoderPortLabel, &layoutLabel, &targetLabel, &presetsLabel, &themeLabel })
     {
         l->setFont (ui::font (ui::type::small));
         l->setColour (juce::Label::textColourId, dim);
@@ -113,6 +113,19 @@ SetupPage::SetupPage (SidBridgeProcessor& p) : proc (p)
     };
     addAndMakeVisible (loadPresets);
     addAndMakeVisible (builtinPresets);
+
+    themeBox.setComponentID ("theme");
+    themeBox.setTooltip ("Colours of the SIDwire window. Every copy of SIDwire on this Mac (the app and the plug-ins) uses the same theme.");
+    for (int i = 0; i < (int) ui::palettes().size(); ++i)
+        themeBox.addItem (ui::palettes()[(size_t) i].name, i + 1);
+    for (int i = 0; i < (int) ui::palettes().size(); ++i)
+        if (ui::palettes()[(size_t) i].name == ui::palette().name)
+            themeBox.setSelectedId (i + 1, juce::dontSendNotification);
+    themeBox.onChange = [this] {
+        if (auto id = themeBox.getSelectedId(); id > 0 && themeBox.getText() != ui::palette().name)
+            ui::chooseTheme (themeBox.getText());   // the window rebuilds itself in the new colours
+    };
+    addAndMakeVisible (themeBox);
 
     audioOut.setComponentID ("audioOutput");
     audioOut.setTooltip ("Your audio interface: where Stream C64U audio plays. SIDwire makes no other sound: the C64U does.");
@@ -616,7 +629,9 @@ void SetupPage::resized()
     prow.removeFromRight (6);
     presetsName.setBounds (prow);
     c.removeFromTop (14);
-    place (c, audioOutLabel, audioOut);
+    if (audioOut.isVisible())
+        place (c, audioOutLabel, audioOut);
+    place (c, themeLabel, themeBox);
     auto foot = playing.getBounds().reduced (6, 8);
     footnote.setBounds (foot.removeFromBottom (24));
     oldInstall.setBounds (foot.removeFromBottom (30).reduced (10, 0));

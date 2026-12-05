@@ -1,4 +1,5 @@
 #include "Ui.h"
+#include "Migration.h"
 
 namespace ui {
 
@@ -54,6 +55,32 @@ void setPalette (const juce::String& name)
             palette() = p;
 }
 
+juce::File& themeFileOverride()
+{
+    static juce::File f;
+    return f;
+}
+
+juce::File themeFile()
+{
+    return themeFileOverride() != juce::File() ? themeFileOverride()
+                                               : migration::supportDir().getChildFile ("SIDwire.theme");
+}
+
+void loadSavedTheme()
+{
+    auto name = themeFile().loadFileAsString().trim();
+    setPalette (palettes().front().name);   // the default, unless the saved name is a theme
+    setPalette (name);
+}
+
+void chooseTheme (const juce::String& name)
+{
+    setPalette (name);
+    themeFile().replaceWithText (palette().name);
+    juce::SharedResourcePointer<ThemeEvents>()->sendChangeMessage();
+}
+
 juce::Colour selTint()
 {
     return palette().selText == palette().bright ? palette().selBg : palette().selBg.withAlpha (0.3f);
@@ -83,6 +110,11 @@ juce::String decayReleaseTime (int n) { return ms (kDecayMs[juce::jlimit (0, 15,
 // ---------------------------------------------------------------- look and feel
 
 LookAndFeel::LookAndFeel()
+{
+    applyPalette();
+}
+
+void LookAndFeel::applyPalette()
 {
     setColour (juce::ResizableWindow::backgroundColourId, bg);
     setColour (juce::Slider::rotarySliderFillColourId, accent);
@@ -235,6 +267,15 @@ void LookAndFeel::drawComboBox (juce::Graphics& g, int w, int h, bool, int, int,
     chevron.lineTo (cx + 4.0f, cy - 2.0f);
     g.setColour (label);
     g.strokePath (chevron, juce::PathStrokeType (1.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+}
+
+void LookAndFeel::drawComboBoxTextWhenNothingSelected (juce::Graphics& g, juce::ComboBox& box, juce::Label& l)
+{
+    // JUCE draws this in the box's coordinates but at the label's local bounds, which loses the
+    // left padding positionComboBoxText gives the label: use the label's place in the box
+    g.setColour (label);
+    g.setFont (getComboBoxFont (box));
+    g.drawFittedText (box.getTextWhenNothingSelected(), l.getBounds(), l.getJustificationType(), 1, 1.0f);
 }
 
 void LookAndFeel::positionComboBoxText (juce::ComboBox& box, juce::Label& l)

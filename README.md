@@ -123,7 +123,8 @@ To use it:
      is a second input for knobs and buttons; "Auto" uses the one named in the profile.
    - **How you play** (optional): poly or split layout, poly or mono voices, which SID the
      knobs change, and your own presets file. In the standalone app also the **Audio output**
-     (only used by Stream C64U audio).
+     (only used by Stream C64U audio), and the window's colour **Theme** (C64 by default; the
+     app and the plug-ins share it).
    In the standalone app, an empty **Notes in** ("Auto") opens the keys port named in the
    profile; there is no separate Options / Audio-MIDI dialog.
    When it's connected, **Start playing** takes you to the **Play** tab. From then on it opens

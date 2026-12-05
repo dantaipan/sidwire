@@ -40,6 +40,18 @@ const std::vector<Palette>& palettes();
 Palette& palette();
 void setPalette (const juce::String& name);
 
+/// The theme chosen in Setup, shared by every copy of SIDwire on this Mac (the app and the
+/// plug-ins): ~/Library/Application Support/SIDwire.theme. Empty or unknown = the default.
+juce::File themeFile();
+juce::File& themeFileOverride();   // tests
+/// setPalette() with the saved theme. The editor calls it before it makes its contents.
+void loadSavedTheme();
+/// Use and save a theme, then tell every open SIDwire window to rebuild in it (asynchronously).
+void chooseTheme (const juce::String& name);
+/// Sends a change message when chooseTheme() switches the theme. Hold it with a
+/// juce::SharedResourcePointer.
+struct ThemeEvents : juce::ChangeBroadcaster {};
+
 namespace colours {
 inline juce::Colour &bg = palette().bg, &panel = palette().panel, &field = palette().field, &border = palette().border,
     &text = palette().text, &bright = palette().bright, &dim = palette().dim, &label = palette().label,
@@ -78,6 +90,8 @@ class LookAndFeel : public juce::LookAndFeel_V4
 {
 public:
     LookAndFeel();
+    /// Take the default component colours from the current theme again.
+    void applyPalette();
     void drawRotarySlider (juce::Graphics&, int x, int y, int w, int h, float pos, float start, float end, juce::Slider&) override;
     void drawLinearSlider (juce::Graphics&, int x, int y, int w, int h, float pos, float minPos, float maxPos,
                            juce::Slider::SliderStyle, juce::Slider&) override;
@@ -95,6 +109,7 @@ public:
     }
     void drawLabel (juce::Graphics&, juce::Label&) override;
     juce::Label* createSliderTextBox (juce::Slider&) override;
+    void drawComboBoxTextWhenNothingSelected (juce::Graphics&, juce::ComboBox&, juce::Label&) override;
     void positionComboBoxText (juce::ComboBox&, juce::Label&) override;
     void fillTextEditorBackground (juce::Graphics&, int w, int h, juce::TextEditor&) override;
     void drawTextEditorOutline (juce::Graphics&, int w, int h, juce::TextEditor&) override;

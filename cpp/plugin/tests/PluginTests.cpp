@@ -522,6 +522,10 @@ int main (int argc, char* argv[])
     auto noBundles = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("msid-test-no-bundles");
     noBundles.deleteRecursively();
     migration::bundleRootOverride() = noBundles;
+    // nor the user's chosen theme
+    auto theme = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("msid-test.theme");
+    theme.deleteFile();
+    ui::themeFileOverride() = theme;
     return Catch::Session().run (argc, argv);
 }
 
@@ -1078,7 +1082,7 @@ TEST_CASE ("theme snapshots", "[.themes]")
     dir.createDirectory();
     for (auto& theme : ui::palettes())
     {
-        ui::setPalette (theme.name);
+        ui::chooseTheme (theme.name);   // the editor loads the saved theme
         std::unique_ptr<juce::AudioProcessorEditor> ed (r.proc.createEditor());
         auto* editor = dynamic_cast<SidBridgeEditor*> (ed.get());
         REQUIRE (editor != nullptr);
@@ -1097,5 +1101,50 @@ TEST_CASE ("theme snapshots", "[.themes]")
         editor->showAbout();
         shoot ("about");
     }
+    ui::themeFile().deleteFile();
+    ui::setPalette (ui::palettes().front().name);
+}
+
+TEST_CASE ("Setup's theme menu switches, saves and rebuilds the window in the new colours", "[plugin]")
+{
+    ui::themeFile().deleteFile();
+    SidBridgeProcessor proc;
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    auto* editor = dynamic_cast<SidBridgeEditor*> (ed.get());
+    REQUIRE (editor != nullptr);
+    CHECK (ui::palette().name == ui::palettes().front().name);   // nothing saved: the default
+    editor->showTab (SidBridgeEditor::Tab::setup);
+    auto* box = dynamic_cast<juce::ComboBox*> (findById (*ed, "theme"));
+    REQUIRE (box != nullptr);
+    CHECK (box->getText() == ui::palettes().front().name);
+    CHECK (box->getNumItems() == (int) ui::palettes().size());
+
+    int paper = 0;
+    for (int i = 0; i < box->getNumItems(); ++i)
+        if (box->getItemText (i) == "Paper")
+            paper = box->getItemId (i);
+    REQUIRE (paper > 0);
+    box->setSelectedId (paper);   // as if picked from the menu
+    pump (200);
+
+    CHECK (ui::palette().name == "Paper");
+    CHECK (ui::themeFile().loadFileAsString().trim() == "Paper");
+    CHECK (editor->currentTab() == SidBridgeEditor::Tab::setup);   // stays where the user was
+    // rebuilt: a colour the status pill takes when it is made now comes from Paper
+    auto* pill = dynamic_cast<juce::TextButton*> (findById (*ed, "status"));
+    REQUIRE (pill != nullptr);
+    CHECK (pill->findColour (juce::TextButton::buttonColourId) == ui::colours::panel);
+    auto* rebuilt = dynamic_cast<juce::ComboBox*> (findById (*ed, "theme"));
+    REQUIRE (rebuilt != nullptr);
+    CHECK (rebuilt->getText() == "Paper");
+
+    // a window opened later (or by another copy of SIDwire) starts in the saved theme
+    ed.reset();
+    ui::setPalette (ui::palettes().front().name);
+    ed.reset (proc.createEditor());
+    CHECK (ui::palette().name == "Paper");
+
+    ed.reset();
+    ui::themeFile().deleteFile();
     ui::setPalette (ui::palettes().front().name);
 }

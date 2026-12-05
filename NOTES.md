@@ -597,11 +597,16 @@ The player was uninstalled from the C64 (IRQ vector back at $EA31).
   them and **the first is the default: "C64"** (the user's choice). C64 is built on the colodore
   blue `#2e2c9b` and light blue `#706deb`, its lighter shades on the same hue (241°). The first
   version used the Pepto 2001 / VICE C64-Wiki blues (`#352879`, `#40318d`, `#7869c4`), which the
-  user found too purple. Others kept in code for a
-  possible theme menu: Midnight (the old look), Paper, Breadbin, Mist, Graphite, Hi-Fi, and two
-  that use only the C64's 16 colours (VIC Paper, VIC Screen). `sidbridge-tests "[.themes]"`
-  renders every theme (MSID_THEMES=<dir>). Change a theme with `ui::setPalette()` before the
-  editor is made: components pick some colours up when they are created.
+  user found too purple. The others: Midnight (the old
+  look), Paper, Breadbin, Mist, Graphite, Hi-Fi, and two that use only the C64's 16 colours (VIC
+  Paper, VIC Screen). `sidbridge-tests "[.themes]"` renders every theme (MSID_THEMES=<dir>).
+- **Theme menu** in Setup ("How you play" card). The choice is saved in
+  ~/Library/Application Support/SIDwire.theme (just the name), shared by the app and every
+  plug-in copy; each editor loads it when it opens (`ui::loadSavedTheme()`).
+  Components pick some colours up when they are made, so the editor is a frame
+  (`SidBridgeEditor`: look-and-feel, tooltips) around an `EditorContent` that is rebuilt on a
+  theme change. `ui::chooseTheme()` saves and broadcasts `ui::ThemeEvents`, so every open
+  window rebuilds, keeping its tab. Tests point `ui::themeFileOverride()` at a temp file.
 - Roles, not shades: `bright` = strongest text, `headerBg/Text/Dim` = the band across the top,
   `panelEdge` = optional panel outline, `selText` = text on a selected button, `shade()` =
   hover (lighter on dark themes, darker on light ones and on white).

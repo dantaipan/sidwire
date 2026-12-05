@@ -49,7 +49,7 @@ PlayPage::PlayPage (SidBridgeProcessor& p) : proc (p)
     prevPreset.onRightClick = [this] { learnMenu ("action:preset_prev", prevPreset); };
     nextPreset.onRightClick = [this] { learnMenu ("action:preset_next", nextPreset); };
     preset.setComponentID ("preset");
-    preset.setTextWhenNothingSelected ("init");
+    preset.setTextWhenNothingSelected ("Choose a preset");   // the starting sound is no preset
     preset.onChange = [this] {
         auto id = preset.getSelectedId();
         if (id == kCmdLoadPresets)
