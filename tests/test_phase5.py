@@ -264,16 +264,17 @@ def test_velocity_sustain_per_voice():
     assert a.get_volume() == 15                                  # volume untouched
 
 
-def test_velocity_sustain_written_before_gate():
+def test_velocity_sustain_rides_with_the_gate():
+    # a velocity sustain level goes out in the same write as the gate (one HTTP request a note,
+    # as with velocity off): the SID first looks at it when the attack ends
     e, (a, b), fl, t = vel_engine()
     fl.flush(); t.writes.clear()
     e.handle(mido.Message("note_on", note=60, velocity=64))
     fl.flush()
-    sr = [d for addr, d in t.writes if addr <= 0xD406 <= addr + len(d) - 1]
-    gate = [i for i, (addr, d) in enumerate(t.writes) if addr <= 0xD404 <= addr + len(d) - 1
-            and d[0xD404 - addr] & sid.GATE]
-    first_sr = next(i for i, (addr, d) in enumerate(t.writes) if addr <= 0xD406 <= addr + len(d) - 1)
-    assert sr and gate and first_sr <= gate[0]
+    assert len(t.writes) == 1
+    addr, d = t.writes[0]
+    assert addr <= 0xD404 and 0xD406 <= addr + len(d) - 1
+    assert d[0xD404 - addr] & sid.GATE and d[0xD406 - addr] >> 4 == 5   # 10 * 64/127
 
 
 def test_velocity_amount_and_off():

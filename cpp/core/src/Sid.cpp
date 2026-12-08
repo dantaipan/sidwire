@@ -98,7 +98,10 @@ Batch SidState::snapshot (bool strictOrder)
         for (int v = 0; v < kNumVoices; ++v)
         {
             int c = 7 * v + 4;
-            if (has (ctrl, c) && (has (d, c + 1) || has (d, c + 2)))
+            // only rates (attack/decay, release) must land before the gate: the sustain level is
+            // first looked at when the attack ends, so it can ride in the same write after it
+            bool rateChanged = has (d, c + 1) || (has (d, c + 2) && ((regs[(size_t) c + 2] ^ committed[(size_t) c + 2]) & 0x0F));
+            if (has (ctrl, c) && rateChanged)
                 split = true;
         }
     Batch writes;

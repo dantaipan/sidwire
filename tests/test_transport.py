@@ -52,6 +52,28 @@ def test_adsr_with_gate_splits_control_last():
     ]
 
 
+def test_sustain_level_alone_rides_with_the_gate():
+    # only rates must precede the gate; a new sustain level goes in the same write, after it
+    t, st, fl = make()
+    with fl.edit():
+        st.set_adsr(0, a=0, d=9, s=10, r=4)
+    fl.flush(); t.writes.clear()
+    with fl.edit():
+        st.set_freq(0, 0x1234)
+        st.set_adsr(0, s=2)
+        st.set_gate(0, True)
+    fl.flush()
+    assert t.writes == [(0xD400, b"\x34\x12\x00\x00\x01\x09\x24")]
+    with fl.edit():                              # a release change still splits
+        st.set_gate(0, False)
+    fl.flush(); t.writes.clear()
+    with fl.edit():
+        st.set_adsr(0, s=6, r=5)
+        st.set_gate(0, True)
+    fl.flush()
+    assert t.writes == [(0xD406, b"\x65"), (0xD404, b"\x01")]
+
+
 def test_split_writes_old_control_inside_data_range():
     t, st, fl = make()
     with fl.edit():

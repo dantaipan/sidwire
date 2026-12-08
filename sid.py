@@ -124,15 +124,21 @@ class SidState:
         Normally one contiguous write — a single writemem is applied in
         ascending address order, so each voice's freq/PW already precede its
         control register. ADSR ($+5/$+6) come *after* control, so when a voice
-        has both a dirty control register and dirty ADSR (and strict_order),
-        the batch is split: first everything with the old control values,
-        then the control registers.
+        has both a dirty control register and a changed attack, decay or
+        release rate (and strict_order), the batch is split: first everything
+        with the old control values, then the control registers. A sustain
+        level alone rides along: the SID first looks at it when the attack
+        ends, and one write instead of two halves the time a step spends on
+        the wire over HTTP.
         """
         d = self.take_dirty()
         if not d:
             return []
         ctrl = {7 * v + 4 for v in range(NUM_VOICES)} & d
-        split = strict_order and any(c + 1 in d or c + 2 in d for c in ctrl)
+        # only rates (attack/decay, release) must land before the gate: the sustain level is
+        # first looked at when the attack ends, so it can ride in the same write after it
+        split = strict_order and any(c + 1 in d or (c + 2 in d and (self.regs[c + 2] ^ self.committed[c + 2]) & 0x0F)
+                                     for c in ctrl)
         if not split:
             writes = self.chunks(d)
         else:
