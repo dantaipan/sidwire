@@ -143,8 +143,8 @@ To use it:
 5. **Stream C64U audio** plays the C64U's network audio stream out of SIDwire, so you hear
    the real SIDs through your audio interface and a DAW can record them on the plugin's track.
    It adds roughly 30–40 ms on top of the C64U's own output, so for playing live the C64U's
-   audio out is snappier. The C64U streams to one place at a time: this takes the stream over
-   from PS64.
+   audio out is snappier. The C64U streams to one app at a time: this takes the stream over
+   from any other.
 
 Without **Stream C64U audio** the plugin's own output is silent: the sound comes out of the C64U.
 

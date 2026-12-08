@@ -89,10 +89,17 @@ EditorContent::EditorContent (SidBridgeProcessor& p)
 
     stream.setComponentID ("stream");
     stream.setColour (juce::ToggleButton::textColourId, headerDim);
-    if (border == headerBg)   // the usual off track would vanish into the header
+    // the switch's usual tracks vanish into a header of (nearly) the same colour, as in C64
+    auto nearHeader = [] (juce::Colour c) {
+        auto d = [] (juce::uint8 a, juce::uint8 b) { return std::abs ((int) a - (int) b); };
+        return d (c.getRed(), headerBg.getRed()) + d (c.getGreen(), headerBg.getGreen()) + d (c.getBlue(), headerBg.getBlue()) < 60;
+    };
+    if (nearHeader (border))     // off
         stream.setColour (juce::ToggleButton::tickDisabledColourId, field);
+    if (nearHeader (switchOn))   // on: the theme's "on" green
+        stream.setColour (juce::ToggleButton::tickColourId, on);
     stream.setTooltip ("Play the C64U's own audio out of SIDwire, streamed over the network (adds about 30-40 ms). "
-                       "It takes the stream over from other apps such as PS64.");
+                       "The C64U streams to one app at a time, so this takes the stream over from any other.");
     stream.onClick = [this] {
         auto s = proc.bridge().getSettings();
         s.hearC64 = stream.getToggleState();

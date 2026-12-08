@@ -1148,3 +1148,33 @@ TEST_CASE ("Setup's theme menu switches, saves and rebuilds the window in the ne
     ui::themeFile().deleteFile();
     ui::setPalette (ui::palettes().front().name);
 }
+
+// The header's "Stream C64U audio" switch: in themes whose border or switchOn is the header's own
+// colour (C64, VIC Screen, VIC Paper) its track vanished, leaving a bare knob on the band.
+TEST_CASE ("the Stream C64U audio switch shows its track on the header in every theme", "[plugin]")
+{
+    auto apart = [] (juce::Colour a, juce::Colour b) {
+        return std::abs ((int) a.getRed() - (int) b.getRed()) + std::abs ((int) a.getGreen() - (int) b.getGreen())
+             + std::abs ((int) a.getBlue() - (int) b.getBlue());
+    };
+    SidBridgeProcessor proc;
+    for (auto& theme : ui::palettes())
+    {
+        INFO (theme.name);
+        ui::chooseTheme (theme.name);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        auto* stream = dynamic_cast<juce::ToggleButton*> (findById (*ed, "stream"));
+        REQUIRE (stream != nullptr);
+        for (bool on : { false, true })
+        {
+            INFO ((on ? "on" : "off"));
+            stream->setToggleState (on, juce::dontSendNotification);
+            auto img = stream->createComponentSnapshot (stream->getLocalBounds(), true, 1.0f);
+            // a point on the track the knob never covers: the gap between knob and edge, mid-height
+            auto track = img.getPixelAt (on ? 3 : 30, img.getHeight() / 2);
+            CHECK (apart (track, theme.headerBg) >= 60);
+        }
+    }
+    ui::themeFile().deleteFile();
+    ui::setPalette (ui::palettes().front().name);
+}

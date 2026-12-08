@@ -139,6 +139,7 @@ void LookAndFeel::applyPalette()
     setColour (juce::Label::textColourId, dim);
     setColour (juce::ToggleButton::textColourId, soft);
     setColour (juce::ToggleButton::tickDisabledColourId, border);   // the switch's track when off
+    setColour (juce::ToggleButton::tickColourId, switchOn);         // ... and when on
     setColour (juce::TooltipWindow::backgroundColourId, card);
     setColour (juce::TooltipWindow::textColourId, text);
     setColour (juce::TooltipWindow::outlineColourId, border);
@@ -243,7 +244,7 @@ void LookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton& b, bo
     auto r = b.getLocalBounds();
     auto sw = r.removeFromLeft (34).withSizeKeepingCentre (34, 20).toFloat();
     bool isOn = b.getToggleState();
-    g.setColour (isOn ? switchOn : shade (b.findColour (juce::ToggleButton::tickDisabledColourId), over ? 0.1f : 0.0f));
+    g.setColour (isOn ? b.findColour (juce::ToggleButton::tickColourId) : shade (b.findColour (juce::ToggleButton::tickDisabledColourId), over ? 0.1f : 0.0f));
     g.fillRoundedRectangle (sw, 10.0f);
     g.setColour (isOn ? bright : dim);
     g.fillEllipse (isOn ? sw.getRight() - 18.0f : sw.getX() + 2.0f, sw.getY() + 2.0f, 16.0f, 16.0f);
