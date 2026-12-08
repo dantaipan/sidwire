@@ -289,6 +289,57 @@ TEST_CASE ("editor lists MIDI inputs, including ones that appear after it opened
     CHECK (waitFor ([&] { return lists ("MSID Editor Port Test"); }, 4000));
 }
 
+// The C64U's audio stream: a 1 kHz sine at 47983 Hz, 192 frames per packet, real-time paced.
+struct FakeAudioStream
+{
+    explicit FakeAudioStream (int udpPort)
+        : sender ([this, udpPort] {
+              int sock = ::socket (AF_INET, SOCK_DGRAM, 0);
+              sockaddr_in to {};
+              to.sin_family = AF_INET;
+              to.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
+              to.sin_port = htons ((uint16_t) udpPort);
+              uint16_t seq = 0;
+              long long frame = 0;
+              auto t0 = std::chrono::steady_clock::now();
+              while (sending)
+              {
+                  uint8_t pkt[2 + 192 * 4];
+                  pkt[0] = (uint8_t) (seq & 0xFF); pkt[1] = (uint8_t) (seq >> 8); ++seq;
+                  for (int i = 0; i < 192; ++i, ++frame)
+                  {
+                      auto v = (int16_t) (16000 * std::sin (2 * M_PI * 1000.0 * (double) frame / 47983.0));
+                      for (int c = 0; c < 2; ++c) { pkt[2 + i * 4 + c * 2] = (uint8_t) (v & 0xFF); pkt[3 + i * 4 + c * 2] = (uint8_t) ((uint16_t) v >> 8); }
+                  }
+                  ::sendto (sock, pkt, sizeof pkt, 0, (sockaddr*) &to, sizeof to);
+                  std::this_thread::sleep_until (t0 + std::chrono::microseconds ((long long) ((double) frame * 1e6 / 47983.0)));
+              }
+              ::close (sock);
+          })
+    {
+    }
+    ~FakeAudioStream() { stop(); }
+    void stop()
+    {
+        sending = false;
+        if (sender.joinable())
+            sender.join();
+    }
+    std::atomic<bool> sending { true };
+    std::thread sender;
+};
+
+/// The UDP port the plugin asked the fake C64U to stream to (0 until it has).
+int streamPortRequested (FakeC64U& fake)
+{
+    std::lock_guard g (fake.m);
+    int port = 0;
+    for (auto& r : fake.requests)
+        if (auto q = r.find ("audio:start?ip=127.0.0.1:"); q != std::string::npos)
+            port = std::stoi (r.substr (q + 25));
+    return port;
+}
+
 TEST_CASE ("C64 audio: the C64U's stream plays out of the plugin", "[plugin]")
 {
     FakeC64U fake;
@@ -304,39 +355,9 @@ TEST_CASE ("C64 audio: the C64U's stream plays out of the plugin", "[plugin]")
     REQUIRE (waitFor ([&] { return proc.bridge().status().state == BridgeStatus::State::connected; }));
 
     int udpPort = 0;   // from the request the plugin sent to the "C64U"
-    REQUIRE (waitFor ([&] {
-        std::lock_guard g (fake.m);
-        for (auto& r : fake.requests)
-            if (auto q = r.find ("audio:start?ip=127.0.0.1:"); q != std::string::npos)
-                udpPort = std::stoi (r.substr (q + 25));
-        return udpPort > 0;
-    }));
+    REQUIRE (waitFor ([&] { return (udpPort = streamPortRequested (fake)) > 0; }));
 
-    // the "C64U": 1 kHz sine at 47983 Hz, 192 frames per packet, real-time paced
-    std::atomic<bool> sending { true };
-    std::thread sender ([&] {
-        int sock = ::socket (AF_INET, SOCK_DGRAM, 0);
-        sockaddr_in to {};
-        to.sin_family = AF_INET;
-        to.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
-        to.sin_port = htons ((uint16_t) udpPort);
-        uint16_t seq = 0;
-        long long frame = 0;
-        auto t0 = std::chrono::steady_clock::now();
-        while (sending)
-        {
-            uint8_t pkt[2 + 192 * 4];
-            pkt[0] = (uint8_t) (seq & 0xFF); pkt[1] = (uint8_t) (seq >> 8); ++seq;
-            for (int i = 0; i < 192; ++i, ++frame)
-            {
-                auto v = (int16_t) (16000 * std::sin (2 * M_PI * 1000.0 * (double) frame / 47983.0));
-                for (int c = 0; c < 2; ++c) { pkt[2 + i * 4 + c * 2] = (uint8_t) (v & 0xFF); pkt[3 + i * 4 + c * 2] = (uint8_t) ((uint16_t) v >> 8); }
-            }
-            ::sendto (sock, pkt, sizeof pkt, 0, (sockaddr*) &to, sizeof to);
-            std::this_thread::sleep_until (t0 + std::chrono::microseconds ((long long) ((double) frame * 1e6 / 47983.0)));
-        }
-        ::close (sock);
-    });
+    FakeAudioStream stream (udpPort);
 
     // the "audio device": process blocks in real time, keep the last second
     std::vector<float> outL;
@@ -352,8 +373,7 @@ TEST_CASE ("C64 audio: the C64U's stream plays out of the plugin", "[plugin]")
         if (b % 20 == 0)
             pump (1);
     }
-    sending = false;
-    sender.join();
+    stream.stop();
 
     double rms = 0;
     int crossings = 0;
@@ -390,6 +410,73 @@ TEST_CASE ("C64 audio: the C64U's stream plays out of the plugin", "[plugin]")
                 return true;
         return false;
     }));
+}
+
+// The app starting with "Stream C64U audio" already on: it connects (and the stream arrives)
+// before the audio device starts, which may also prepare more than once.
+TEST_CASE ("C64 audio: plays when on at launch before the audio device starts", "[plugin]")
+{
+    FakeC64U fake;
+    SidBridgeProcessor proc;
+    BridgeSettings s;
+    s.host = "127.0.0.1:" + juce::String (fake.port);
+    s.transport = "http";
+    s.hearC64 = true;
+    proc.bridge().setSettings (s);
+    REQUIRE (waitFor ([&] { return proc.bridge().status().state == BridgeStatus::State::connected; }));
+    int udpPort = 0;
+    REQUIRE (waitFor ([&] { return (udpPort = streamPortRequested (fake)) > 0; }));
+    FakeAudioStream stream (udpPort);
+    pump (1200);   // packets pile up with nothing reading them
+
+    const double hostRate = 48000.0;
+    const int block = 512;
+    proc.prepareToPlay (hostRate, block);
+    proc.prepareToPlay (hostRate, block);
+    std::vector<float> outL;
+    auto t0 = std::chrono::steady_clock::now();
+    for (int b = 0; b < (int) (2.0 * hostRate / block); ++b)
+    {
+        juce::AudioBuffer<float> buf (2, block);
+        juce::MidiBuffer mb;
+        proc.processBlock (buf, mb);
+        if (b * block > 1.0 * hostRate)
+            outL.insert (outL.end(), buf.getReadPointer (0), buf.getReadPointer (0) + block);
+        std::this_thread::sleep_until (t0 + std::chrono::microseconds ((long long) ((b + 1) * block * 1e6 / hostRate)));
+        if (b % 20 == 0)
+            pump (1);
+    }
+    stream.stop();
+    double rms = 0;
+    for (auto v : outL) rms += v * v;
+    rms = std::sqrt (rms / (double) outL.size());
+    auto st = proc.bridge().audioStream().stats();
+    INFO ("rms " << rms << " packets " << st.packets << " underruns " << st.underruns << " buffer " << st.bufferMs);
+    CHECK (rms > 0.3);
+}
+
+// macOS can refuse a just-launched app's first local-network connections for a moment: a stream
+// that would not start is tried again, rather than staying off until the switch is toggled.
+TEST_CASE ("C64 audio: a stream that will not start is retried", "[plugin]")
+{
+    FakeC64U fake;
+    fake.refuseAudioStarts = 2;
+    SidBridgeProcessor proc;
+    BridgeSettings s;
+    s.host = "127.0.0.1:" + juce::String (fake.port);
+    s.transport = "http";
+    s.hearC64 = true;
+    proc.bridge().setSettings (s);
+    REQUIRE (waitFor ([&] { return proc.bridge().status().state == BridgeStatus::State::connected; }));
+    CHECK (waitFor ([&] { return proc.bridge().status().audio.contains ("not started"); }));
+    CHECK (waitFor ([&] { return proc.bridge().audioStream().isActive(); }, 8000));   // 1 s, then 2 s
+    int starts = 0;
+    {
+        std::lock_guard g (fake.m);
+        for (auto& r : fake.requests)
+            starts += r.find ("audio:start") != std::string::npos;
+    }
+    CHECK (starts == 3);
 }
 
 // Not run by default: the real C64U (MSID_HW_HOST) through the plugin with "C64 audio" on.

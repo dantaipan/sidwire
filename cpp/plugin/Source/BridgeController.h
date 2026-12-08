@@ -166,6 +166,7 @@ private:
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
 
     bool connect();
+    void startAudio (const BridgeSettings&);   // the C64U's audio stream; retried by run() until it starts
     void disconnect();
     void drainEvents();
     void syncParams();
@@ -241,6 +242,7 @@ private:
     juce::String via;
     AudioStreamReceiver audio;
     juce::String audioError;
+    double lastAudioTry = 0, audioRetryS = 1.0;   // backs off to 8 s while the C64U will not stream
     std::unique_ptr<msid::Flusher> flusher;
     std::unique_ptr<msid::Engine> engine;
     // per slot: kNumParams ints, then waveform, filter mode, voice mode

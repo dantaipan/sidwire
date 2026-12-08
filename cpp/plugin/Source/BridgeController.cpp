@@ -538,17 +538,29 @@ bool BridgeController::connect()
     if (dma)
     {
         int dmaPort = s.host.trim().containsChar (':') ? o.port : 64;
-        try
+        // a quick failure is tried twice more: macOS can refuse a just-launched app's first
+        // local-network connections for a moment (a slow one means the C64U is away)
+        for (int attempt = 0; attempt < 3 && ! transport; ++attempt)
         {
-            {   // probe on its own connection with 2.5 s: the service serves one connection at a
-                // time and drops an idle one only after 1 s
-                DmaSocketTransport probe (hostOnly.toStdString(), dmaPort, o.password, 2.5);
-                probe.identify();
+            auto t0 = juce::Time::getMillisecondCounterHiRes();
+            try
+            {
+                {   // probe on its own connection with 2.5 s: the service serves one connection at a
+                    // time and drops an idle one only after 1 s
+                    DmaSocketTransport probe (hostOnly.toStdString(), dmaPort, o.password, 2.5);
+                    probe.identify();
+                }
+                transport = std::make_unique<DmaSocketTransport> (hostOnly.toStdString(), dmaPort, o.password);
+                via = "DMA";
             }
-            transport = std::make_unique<DmaSocketTransport> (hostOnly.toStdString(), dmaPort, o.password);
-            via = "DMA";
+            catch (const std::exception&)   // service switched off (or C64U away): use the REST API
+            {
+                if (juce::Time::getMillisecondCounterHiRes() - t0 > 300 || attempt == 2 || threadShouldExit())
+                    break;
+                juce::Thread::sleep (400);
+            }
         }
-        catch (const std::exception&)   // service switched off (or C64U away): use the REST API
+        if (! transport)
         {
             dma = false;
             via = "HTTP (DMA service not reachable)";
@@ -608,8 +620,9 @@ bool BridgeController::connect()
     lastParam[(size_t) kNumParams + 2] = seenParam[(size_t) kNumParams + 2] = vi;
 
     audioError = {};
-    if (s.hearC64 && ! audio.start (hostOnly.toStdString(), o.port, o.password, audioError))
-        audioError = "C64 audio not started: " + audioError;
+    audioRetryS = 0.5;   // a first failure is tried again after 1 s
+    if (s.hearC64)
+        startAudio (s);
 
     discardHostMidi();   // drop host MIDI that piled up while disconnected (before "connected" shows)
     engine->initChip();
@@ -630,6 +643,29 @@ bool BridgeController::connect()
         notesPort = cfg.profile.notesPort.empty() ? juce::String ("*") : juce::String (cfg.profile.notesPort);   // "*" = first input
     requestDirectPorts (notesPort, controlsPort != notesPort ? controlsPort : juce::String());
     return true;
+}
+
+void BridgeController::startAudio (const BridgeSettings& s)
+{
+    lastAudioTry = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+    HttpTransport::Options o;
+    auto hostOnly = s.host.trim();
+    if (hostOnly.containsChar (':'))   // host:port (tests, port forwarding)
+    {
+        o.port = hostOnly.fromLastOccurrenceOf (":", false, false).getIntValue();
+        hostOnly = hostOnly.upToLastOccurrenceOf (":", false, false);
+    }
+    juce::String error;
+    if (audio.start (hostOnly.toStdString(), o.port, s.password.toStdString(), error))
+    {
+        audioError = {};
+        audioRetryS = 1.0;
+    }
+    else
+    {
+        audioError = "C64 audio not started: " + error;
+        audioRetryS = juce::jmin (8.0, audioRetryS * 2);
+    }
 }
 
 void BridgeController::requestDirectPorts (const juce::String& notes, const juce::String& controls)
@@ -975,6 +1011,10 @@ void BridgeController::run()
         }
         if (engine)
         {
+            // a stream that would not start (macOS can refuse a just-launched app's first
+            // local-network connections for a moment) is tried again until it does
+            if (! audio.isActive() && now - lastAudioTry > audioRetryS && getSettings().hearC64)
+                startAudio (getSettings());
             drainEvents();
             learnTick (now);
             syncParams();

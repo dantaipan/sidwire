@@ -59,6 +59,7 @@ public:
     std::string infoBody = "{ \"product\" : \"C64 Ultimate\", \"firmware_version\" : \"1.2.1\", "
                            "\"hostname\" : \"C64-Ultimate-FAKE\", \"errors\" : [  ] }";
     int infoStatus = 200;
+    std::atomic<int> refuseAudioStarts { 0 };   // answer this many audio:start requests with 503
     std::map<int, uint8_t> mem;
     std::mutex m;
 
@@ -99,6 +100,14 @@ private:
                 requests.push_back (line);
             }
             if (failFirst > 0) { --failFirst; closeClient (c); return; }
+            if (line.find ("audio:start") != std::string::npos && refuseAudioStarts > 0)
+            {
+                --refuseAudioStarts;
+                std::string r = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                ::send (c, r.data(), r.size(), 0);
+                closeClient (c);
+                return;
+            }
             auto q = line.find ("address=");
             std::string reply = body;
             int code = status;
