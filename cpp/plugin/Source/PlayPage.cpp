@@ -128,7 +128,7 @@ PlayPage::PlayPage (SidBridgeProcessor& p) : proc (p)
     }
     addAndMakeVisible (graph);
     velocity.onChange = [this] (int i) { setChoice ("velocity", i); };
-    velocity.setTooltip ("How hard you play: Sustain = each note's sustain level, Volume = the SID's master volume");
+    velocity.setTooltip ("How hard you play: Sustain = each note's sustain level, Volume = the SID's master volume, set by the first note or chord you play from silence");
     addAndMakeVisible (velocity);
     amount.setSliderStyle (juce::Slider::LinearHorizontal);
     amount.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);

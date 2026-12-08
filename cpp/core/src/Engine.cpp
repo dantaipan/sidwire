@@ -472,7 +472,8 @@ int Engine::volumeFor (const Part& part) const
 {
     if (velMode != "volume")
         return part.patch.volume;
-    return (int) pyRound (part.patch.volume * part.vel);
+    int vol = part.patch.volume;
+    return std::min (vol, std::max (kVelocityMinVolume, (int) pyRound (vol * part.vel)));
 }
 
 void Engine::initChip()
@@ -823,10 +824,23 @@ void Engine::service()
 void Engine::noteOn (int note, int velocity, Part& part)
 {
     std::lock_guard g (engineMutex);
+    // volume: only a note that starts from silence sets it, or a louder note of the same chord
+    // (within kVelocityChordS): one volume per SID, so changing it under held notes jumps
+    // their level, and each change thumps on a 6581
     if (velMode == "volume")
     {
-        part.vel = velScale (velocity);
-        if (! part.muted)
+        double scale = velScale (velocity), t = now();
+        bool set = true;
+        if (! part.arpRunning && std::none_of (part.slots.begin(), part.slots.end(), [] (const Slot& s) { return s.gated; }))
+        {
+            part.vel = scale;
+            part.velAt = t;
+        }
+        else if (t - part.velAt <= kVelocityChordS && scale > part.vel)
+            part.vel = scale;
+        else
+            set = false;
+        if (set && ! part.muted)
         {
             auto e = fl.edit();
             for (int i : part.sids)

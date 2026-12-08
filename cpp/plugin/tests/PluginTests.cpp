@@ -126,9 +126,14 @@ TEST_CASE ("velocity parameters: sustain by default, volume, amount", "[plugin]"
     CHECK (waitFor ([&] { return r.fake.at (0xD404) == 0x41 && r.fake.at (0xD406) == 0x54; }));   // sustain 10*64/127 -> 5
     r.setPlain ("velocity", 2.0f);                  // volume: sustain back to the patch's
     CHECK (waitFor ([&] { return r.fake.at (0xD406) == 0xA4; }));
+    r.midi (juce::MidiMessage::noteOff (1, 60));    // volume is set by a note played from silence
     r.midi (juce::MidiMessage::noteOn (1, 62, (juce::uint8) 32));
     CHECK (waitFor ([&] { return (r.fake.at (0xD418) & 0x0F) == 4 && (r.fake.at (0xD438) & 0x0F) == 4; }));   // 15*32/127
     CHECK (r.fake.at (0xD40D) == 0xA4);
+    pump (100);                                     // past the chord window
+    r.midi (juce::MidiMessage::noteOn (1, 67, (juce::uint8) 127));   // over a held note: no change
+    pump (100);
+    CHECK ((r.fake.at (0xD418) & 0x0F) == 4);
     r.setPlain ("velocity_amount", 0.0f);           // amount 0: every note at full level
     CHECK (waitFor ([&] { return (r.fake.at (0xD418) & 0x0F) == 15; }));
     r.midi (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 1));

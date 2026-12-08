@@ -35,7 +35,8 @@ mute_after_release = true  # stop a voice's oscillator once its release is over 
                            # a faint hum at the last note's pitch otherwise)
 velocity = "sustain"       # how hard you play: "sustain" = each note's sustain level (the attack
                            # peak is always full, so it shapes the body of the note), "volume" =
-                           # master volume (shared by all notes on a SID), "off"
+                           # master volume (shared by all notes on a SID, so only a note or chord
+                           # played while none is held sets it; at least 4), "off"
 velocity_amount = 1.0      # 0.0 = every note at full level ... 1.0 = level follows velocity fully
 knobs_target = "all"       # which part the controls-port knobs and the actions change: "all" or 1, 2
 filter_cycle = ["lp", "bp", "hp", "off"]   # filter modes the filter_mode_next action steps through

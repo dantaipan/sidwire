@@ -304,6 +304,68 @@ def test_velocity_volume_mode():
     assert a.get_volume() == 15
 
 
+def test_velocity_volume_only_from_silence():
+    # held notes keep their level: a note played over them leaves the volume alone
+    e, (a, b), fl, t = vel_engine(vel="volume")
+    clock = iter(range(1000))
+    e.now = lambda: next(clock) * 0.1               # notes 100 ms apart: never one chord
+    e.handle(mido.Message("note_on", note=60, velocity=127))
+    e.handle(mido.Message("note_on", note=64, velocity=20))
+    assert a.get_volume() == 15
+    e.handle(mido.Message("note_off", note=60))
+    e.handle(mido.Message("note_on", note=67, velocity=20))    # 64 still held
+    assert a.get_volume() == 15
+    e.handle(mido.Message("note_off", note=64))
+    e.handle(mido.Message("note_off", note=67))
+    e.handle(mido.Message("note_on", note=60, velocity=64))    # from silence (a release tail is fine)
+    assert a.get_volume() == 8
+    # notes held by the pedal count as held
+    e.handle(mido.Message("control_change", control=64, value=127))
+    e.handle(mido.Message("note_off", note=60))
+    e.handle(mido.Message("note_on", note=62, velocity=127))
+    assert a.get_volume() == 8
+
+
+def test_velocity_volume_chord_takes_its_loudest_note():
+    # a chord's notes land a few ms apart: a soft first finger must not leave it near silent
+    e, (a, b), fl, t = vel_engine(vel="volume")
+    clock = [10.0]
+    e.now = lambda: clock[0]
+    e.handle(mido.Message("note_on", note=60, velocity=10))
+    assert a.get_volume() == 4                                   # 15 * 10/127 = 1.2, floored
+    clock[0] += 0.015
+    e.handle(mido.Message("note_on", note=64, velocity=100))
+    clock[0] += 0.015
+    e.handle(mido.Message("note_on", note=67, velocity=64))      # softer: no change
+    assert a.get_volume() == 12 and b.get_volume() == 12         # 15 * 100/127 = 11.8
+    clock[0] += 0.5
+    e.handle(mido.Message("note_on", note=72, velocity=127))     # later, over the held chord
+    assert a.get_volume() == 12
+
+
+def test_velocity_volume_floor():
+    e, (a, b), fl, t = vel_engine(vel="volume")
+    e.handle(mido.Message("note_on", note=60, velocity=1))
+    assert a.get_volume() == 4
+    e.handle(mido.Message("note_off", note=60))
+    e.set_param(e.parts[0], "volume", 2 / 15)                    # a patch quieter than the floor
+    e.handle(mido.Message("note_on", note=62, velocity=127))
+    assert a.get_volume() == 2
+
+
+def test_velocity_volume_arp_first_note_decides():
+    e, (a, b), fl, t = vel_engine(vel="volume", mode="arp")
+    clock = iter(range(1000))
+    e.now = lambda: next(clock) * 0.1               # notes 100 ms apart: never one chord
+    e.handle(mido.Message("note_on", note=60, velocity=64))
+    e.handle(mido.Message("note_on", note=64, velocity=127))
+    assert a.get_volume() == 8
+    for n in (60, 64):
+        e.handle(mido.Message("note_off", note=n))
+    e.handle(mido.Message("note_on", note=67, velocity=127))   # arp stopped: a new start
+    assert a.get_volume() == 15
+
+
 def test_velocity_split_parts_independent():
     e, (a, b), fl, t = vel_engine(vel="volume", layout="split")
     e.handle(mido.Message("note_on", note=60, velocity=127, channel=0))

@@ -18,8 +18,11 @@ Velocity ([engine] velocity / velocity_amount): scale = 1 - amount * (1 - veloci
                note of a chord keeps its own level. The attack peak is the same for every note
                (the SID envelope always rises to full), so this is an accent on the body of the
                note: most audible with a decay into a sustain below 15.
-  * "volume" : the part's master volume = round(patch volume * scale) on each note-on. One
-               volume per SID, so a soft note also turns down notes still sounding there.
+  * "volume" : the part's master volume = round(patch volume * scale), but at least 4 (or the
+               patch volume, if lower), set by a note-on only when none of the part's notes is
+               held (nor its arpeggio running), or raised by a louder note within 40 ms of that
+               one (the rest of a chord): one volume per SID, so changing it would jump the
+               level of held notes, and every change of the volume register thumps on a 6581.
   * "off"    : velocity is ignored.
 
 Voice modes ([engine] mode, or set_voice_mode at run time):
@@ -70,6 +73,8 @@ RELEASE_S = [0.006, 0.024, 0.048, 0.072, 0.114, 0.168, 0.204, 0.24,
 PARAM_MAX = {"pulse_width": 4095, "cutoff": 2047, "resonance": 15, "attack": 15,
              "decay": 15, "sustain": 15, "release": 15, "volume": 15}
 VELOCITY_MODES = ("off", "sustain", "volume")
+VELOCITY_CHORD_S = 0.04     # velocity "volume": notes this close to the one that set it are one chord
+VELOCITY_MIN_VOLUME = 4     # ... and a soft note never takes the volume below this (0-2 is near silent)
 VOICE_MODES = ("poly", "mono", "unison", "octave", "fifth", "chord", "arp")
 STACKS = {"octave": (0, 12), "fifth": (0, 7), "chord": (0, 7, 12)}
 ARP_RATES = {"1/4": 1, "1/8": 2, "1/8T": 3, "1/16": 4, "1/16T": 6, "1/32": 8}   # steps per beat
@@ -158,7 +163,8 @@ class Part:
     muted: bool = False
     norm: dict[str, float] = field(default_factory=dict)   # fractional encoder positions
     preset_index: int = -1           # last preset selected (preset_next / preset_prev)
-    vel: float = 1.0                 # velocity scale of the last note (velocity "volume")
+    vel: float = 1.0                 # velocity scale of the note that set the volume (velocity "volume")
+    vel_at: float = float("-inf")    # when that note came (a chord's later notes can still raise it)
     arp_notes: list[tuple[int, int]] = field(default_factory=list)   # held (note, velocity), in order
     arp_running: bool = False
     arp_index: int = -1
@@ -284,7 +290,8 @@ class Engine:
     def _volume_for(self, part: Part) -> int:
         if self.velocity_mode != "volume":
             return part.patch["volume"]
-        return round(part.patch["volume"] * part.vel)
+        vol = part.patch["volume"]
+        return min(vol, max(VELOCITY_MIN_VOLUME, round(vol * part.vel)))
 
     # ---------------------------------------------------------------- voice modes / arp
     def set_voice_mode(self, mode: str) -> None:
@@ -660,9 +667,18 @@ class Engine:
 
     def note_on(self, note: int, velocity: int = 100, part: Part | None = None) -> None:
         part = self._p(part)
+        # volume: only a note that starts from silence sets it, or a louder note of the same chord
+        # (within VELOCITY_CHORD_S): one volume per SID, so changing it under held notes jumps
+        # their level, and each change thumps on a 6581
         if self.velocity_mode == "volume":
-            part.vel = self._vel_scale(velocity)
-            if not part.muted:
+            scale, t = self._vel_scale(velocity), self.now()
+            if not part.arp_running and not any(s.gated for s in part.slots):
+                part.vel, part.vel_at = scale, t
+            elif t - part.vel_at <= VELOCITY_CHORD_S and scale > part.vel:
+                part.vel = scale
+            else:
+                scale = None
+            if scale is not None and not part.muted:
                 with self.fl.edit():
                     for i in part.sids:
                         self.states[i].set_volume(self._volume_for(part))

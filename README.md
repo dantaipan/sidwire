@@ -31,7 +31,8 @@ There are two front ends, and both use the same engine:
 - Live control of cutoff, resonance, pulse width, ADSR and volume.
 - Pitch bend, a sustain pedal, presets on program change (`presets.toml`), and a panic.
 - Velocity: by default each note's sustain level follows how hard you play it. It can also
-  drive the master volume instead, or be switched off (`[engine] velocity`, or the plugin's
+  drive the master volume instead (set by the first note or chord you play from silence, so
+  held notes keep their level), or be switched off (`[engine] velocity`, or the plugin's
   Velocity and Vel Amt controls).
 - Pads and buttons can trigger actions: next filter mode, next/previous preset, next waveform,
   panic. With the Oxygen profile, pad 1 steps the filter mode LP → BP → HP → off (set the

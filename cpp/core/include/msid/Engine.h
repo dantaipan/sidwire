@@ -8,6 +8,7 @@
 
 #include <array>
 #include <functional>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -19,6 +20,8 @@ namespace msid {
 
 enum class Param { PulseWidth, Cutoff, Resonance, Attack, Decay, Sustain, Release, Volume };
 constexpr int kNumParams = 8;
+constexpr double kVelocityChordS = 0.04;   // velocity "volume": notes this close to the one that set it are one chord
+constexpr int kVelocityMinVolume = 4;      // ... and a soft note never takes the volume below this (0-2 is near silent)
 const char* paramName (Param);
 std::optional<Param> paramFromName (const std::string&);
 int paramMax (Param);
@@ -124,7 +127,8 @@ struct Part
     std::vector<int> monoStack;
     bool muted = false;
     std::array<std::optional<double>, kNumParams> norm {};   // fractional encoder positions
-    double vel = 1.0;          // velocity scale of the last note (velocity "volume")
+    double vel = 1.0;          // velocity scale of the note that set the volume (velocity "volume")
+    double velAt = -std::numeric_limits<double>::infinity();   // when that note came (a chord's later notes can still raise it)
     int presetIndex = -1;      // last preset selected (preset_next / preset_prev)
     std::vector<std::pair<int, int>> arpNotes;   // held (note, velocity), in order
     bool arpRunning = false;
