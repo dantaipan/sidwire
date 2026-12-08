@@ -1083,13 +1083,16 @@ TEST_CASE ("arpeggiator: steps in time at the tempo, and follows MIDI clock", "[
     CHECK (waitFor ([&] { return r.proc.bridge().tempoInUse() == 90.0; }));
     r.proc.bridge().setHostBpm (0.0);
 
-    // MIDI clock from the host: 6 pulses per 1/16 step
+    // MIDI clock from the host: Start goes back to the first note, then 6 pulses per 1/16 step
+    // (checking the note itself: "it changed" fails whenever 60 was playing when Start came)
     r.midi (juce::MidiMessage::midiStart());
-    int before = freqAt (r.fake, 0xD400);
-    for (int i = 0; i < 6; ++i)
-        r.midi (juce::MidiMessage::midiClock());
-    pump (50);
-    CHECK (freqAt (r.fake, 0xD400) != before);
+    for (int step : { 60, 67, 60 })
+    {
+        for (int i = 0; i < 6; ++i)
+            r.midi (juce::MidiMessage::midiClock());
+        pump (60);
+        CHECK (freqAt (r.fake, 0xD400) == msid::noteToSid (step));
+    }
     r.midi (juce::MidiMessage::noteOff (1, 60));
     r.midi (juce::MidiMessage::noteOff (1, 67));
     CHECK (waitFor ([&] { return gatesOn (r.fake) == 0; }));
