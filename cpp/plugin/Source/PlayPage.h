@@ -1,11 +1,12 @@
 // The Play tab: preset bar, the sound in four sections (oscillator, filter, envelope, output),
-// the voices. Right-click a knob, filter / waveform button, preset arrow or Silence for MIDI learn.
+// the voices, the keyboard. Right-click a knob, filter / waveform button, preset arrow or Silence for MIDI learn.
 #pragma once
 
+#include "Keyboard.h"
 #include "PluginProcessor.h"
 #include "Ui.h"
 
-class PlayPage : public juce::Component
+class PlayPage : public juce::Component, private juce::MidiKeyboardState::Listener
 {
 public:
     explicit PlayPage (SidBridgeProcessor&);
@@ -16,6 +17,14 @@ public:
     std::function<void()> onGoToSetup;
     /// Right-click menu for a learnable target (also used for Silence in the header).
     void learnMenu (const juce::String& target, juce::Component& near);
+
+    /// The standalone app's typing (EditorContent passes the window's keys on while Play shows).
+    bool typingKeyPressed (const juce::KeyPress&);
+    bool typingKeysChanged();
+    /// End typed notes (leaving Play, losing focus).
+    void releaseTyping();
+    /// The on-screen keyboard's own notes (mouse and typing). Tests play through it.
+    juce::MidiKeyboardState& keyboardState() { return keyState; }
 
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
@@ -28,6 +37,9 @@ private:
     void clickWave (int i);
     void layoutVoiceBar (juce::Rectangle<int> bar);
     void clickMode (int i);
+    void handleNoteOn (juce::MidiKeyboardState*, int channel, int note, float noteVelocity) override;
+    void handleNoteOff (juce::MidiKeyboardState*, int channel, int note, float noteVelocity) override;
+    void applyTyping (const std::vector<TypingKeys::Event>&);
     static juce::String badgeFor (const juce::String& target, const BridgeStatus& st, bool& learning);
 
     SidBridgeProcessor& proc;
@@ -47,6 +59,14 @@ private:
     ui::Segmented velocity { { "Off", "Sustain", "Volume" } };
     juce::Slider amount;
     ui::VoiceStrip voices;
+
+    // the keyboard row
+    juce::MidiKeyboardState keyState;   // before the keyboard, which listens to it
+    ui::Keyboard keyboard { keyState };
+    juce::Label keysLabel { {}, "KEYBOARD" }, keysInfo;
+    TypingKeys typing;
+    const bool typingOn;                // the standalone app (a DAW has its own typing)
+    static constexpr int kKeyboardHeight = 70;
 
     // voice mode bar
     juce::Label voiceLabel { {}, "VOICE MODE" }, voicesLabel { {}, "VOICES" }, voiceHint, tempoLabel;

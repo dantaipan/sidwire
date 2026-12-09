@@ -16,7 +16,7 @@ SidBridgeEditor::SidBridgeEditor (SidBridgeProcessor& p)
     setLookAndFeel (&laf);
     themeEvents->addChangeListener (this);
     makeContent ({});
-    setSize (960, 600);
+    setSize (EditorContent::kWidth, EditorContent::kHeight);
 }
 
 SidBridgeEditor::~SidBridgeEditor()
@@ -129,7 +129,9 @@ EditorContent::EditorContent (SidBridgeProcessor& p)
     addChildComponent (play);
     addChildComponent (setup);
 
-    setSize (960, 600);
+    setSize (EditorContent::kWidth, EditorContent::kHeight);
+    if (proc.bridge().isStandalone())
+        setWantsKeyboardFocus (true);   // keys reach the page even when nothing in it has focus
     showTab (proc.bridge().getSettings().setupDone ? Tab::play : Tab::setup);
     timerCallback();
     startTimerHz (15);
@@ -153,6 +155,8 @@ void EditorContent::checkForUpdates()
 
 void EditorContent::showTab (Tab t)
 {
+    if (t != Tab::play)
+        play.releaseTyping();
     tab = t;
     play.setVisible (t == Tab::play);
     setup.setVisible (t == Tab::setup);
@@ -190,12 +194,34 @@ void EditorContent::timerCallback()
         case BridgeStatus::State::idle:      pill = "Not connected"; break;
     }
     statusPill.setButtonText (pill);
+    // the standalone window keeps the keyboard focus inside SIDwire's content while Play shows
+    // (at launch it sits on the window itself, which would swallow the keys)
+    if (proc.bridge().isStandalone() && tab == Tab::play && isShowing() && ! about.isVisible() && ! updatePanel.isVisible())
+        if (auto* peer = getPeer(); peer != nullptr && peer->isFocused())
+            if (auto* f = getCurrentlyFocusedComponent(); f == nullptr || (f != this && ! isParentOf (f)))
+                grabKeyboardFocus();
     stream.setToggleState (s.hearC64, juce::dontSendNotification);
     if (tab == Tab::play)
         play.refresh (shown, s.setupDone);
     else
         setup.refresh (shown);
     repaint (statusPill.getBounds().expanded (2));
+}
+
+bool EditorContent::typingActive() const
+{
+    return proc.bridge().isStandalone() && tab == Tab::play && ! about.isVisible() && ! updatePanel.isVisible()
+        && dynamic_cast<juce::TextEditor*> (getCurrentlyFocusedComponent()) == nullptr;
+}
+
+bool EditorContent::keyPressed (const juce::KeyPress& k)
+{
+    return typingActive() && play.typingKeyPressed (k);
+}
+
+bool EditorContent::keyStateChanged (bool)
+{
+    return typingActive() && play.typingKeysChanged();
 }
 
 void EditorContent::paint (juce::Graphics& g)

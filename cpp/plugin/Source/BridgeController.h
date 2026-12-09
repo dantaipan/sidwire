@@ -22,6 +22,7 @@
 #include "Profiles.h"
 
 #include <array>
+#include <bitset>
 #include <atomic>
 #include <map>
 #include <memory>
@@ -56,6 +57,7 @@ struct VoiceView
     int voice = 0;
     int note = -1;
     bool gated = false;
+    int pitch = -1;                      // the note it sounds (note + a stack's interval), -1 = not gated
 };
 
 struct BridgeStatus
@@ -78,6 +80,7 @@ struct BridgeStatus
     juce::String presetName;
     juce::String layout;
     std::vector<VoiceView> voices;
+    std::bitset<128> held;               // notes held on the notes inputs (any channel): the on-screen keyboard
 };
 
 /// Plugin parameters the bridge keeps in sync with the engine's patch.
@@ -115,6 +118,9 @@ public:
 
     /// Audio thread. Returns false if the event FIFO is full (event dropped).
     bool pushHostMidi (const juce::MidiMessage&) noexcept;
+    /// Message thread: notes from the on-screen keyboard / the Mac's keyboard. Played like the
+    /// notes port's (also when a direct note port is open); dropped while not connected.
+    void pushUiMidi (const juce::MidiMessage&);
     /// True when a direct note port is in use: host MIDI is then ignored (avoids doubled notes).
     bool usingDirectNotes() const noexcept { return directNotes.load(); }
 
@@ -236,7 +242,8 @@ private:
     juce::String wantNotes, wantControls;                                 // guarded by directMutex
     std::atomic<int> portRequests { 0 };
     std::mutex directMutex;
-    std::vector<msid::MidiEvent> directNoteEvents, directEncoderEvents;
+    std::vector<msid::MidiEvent> directNoteEvents, directEncoderEvents, uiEvents;
+    std::array<uint16_t, 128> heldChannels {};   // bridge thread: per note, the channels holding it
 
     // commands from the message thread
     std::mutex cmdMutex;

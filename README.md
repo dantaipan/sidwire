@@ -149,6 +149,21 @@ To use it:
    output (volume and velocity). The **Voice mode** bar below picks poly, mono, unison,
    octave, fifth, chord or arp (rate, pattern, octaves, gate and tempo appear for arp). The knobs are ordinary automatable parameters: MIDI CCs, your
    controller and presets move them too, so the host can record them.
+   The **Keyboard** at the bottom shows every note in play: keys held on any input (your MIDI
+   keyboard, the DAW, a click, typing) in green, and the notes the SIDs add (chord, octave,
+   fifth, arpeggio steps, notes held by the sustain pedal) in a lighter green. Click a key to
+   play it; the lower on the key, the louder.
+   **Typing** (standalone app): the Mac's keyboard plays notes, in the layout Logic ("Musical
+   Typing") and Ableton ("Computer MIDI Keyboard") use. The letters show on the keys:
+
+   ```
+    W E   T Y U   O P        black keys
+   A S D F G H J K L ; '     white keys: C up to the F an octave higher
+   Z / X  octave down / up     C / V  velocity down / up     Tab  sustain pedal
+   ```
+
+   It starts at middle C (C4) with velocity 100; the octave and velocity show under
+   "KEYBOARD". In a DAW, use the DAW's own typing keyboard instead: it sends the plug-in MIDI.
 3. **MIDI learn**: right-click a knob, a filter or waveform button, a preset arrow, or Silence,
    choose "MIDI learn...", and move a control on your keyboard. It's saved to your own copy of
    the profile ("... (mine)") and works straight away. The small label under each knob shows

@@ -20,8 +20,11 @@ public:
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
+    bool keyStateChanged (bool isKeyDown) override;
 
     enum class Tab { play, setup };
+    static constexpr int kWidth = 960, kHeight = 680;
     void showTab (Tab);
     Tab currentTab() const { return tab; }
     void showAbout();
@@ -29,9 +32,12 @@ public:
     bool isUpdateShowing() const { return updatePanel.isVisible(); }
     const juce::String& updateHeadline() const { return updatePanel.headline(); }
     bool isAboutShowing() const { return about.isVisible(); }
+    PlayPage& playPage() { return play; }
 
 private:
     void timerCallback() override;
+    /// The standalone app plays notes from the Mac's keys while Play shows (and no text field has them).
+    bool typingActive() const;
 
     SidBridgeProcessor& proc;
     juce::TextButton title, playTab { "Play" }, setupTab { "Setup" }, statusPill;
@@ -65,6 +71,7 @@ public:
     bool isUpdateShowing() const { return content->isUpdateShowing(); }
     const juce::String& updateHeadline() const { return content->updateHeadline(); }
     bool isAboutShowing() const { return content->isAboutShowing(); }
+    PlayPage& playPage() { return content->playPage(); }
 
 private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;   // the theme changed

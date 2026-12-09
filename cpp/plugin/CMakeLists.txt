@@ -35,6 +35,8 @@ target_sources(SidBridge PRIVATE
     Source/About.h
     Source/Updates.cpp
     Source/Updates.h
+    Source/Keyboard.cpp
+    Source/Keyboard.h
     Source/PlayPage.cpp
     Source/PlayPage.h
     Source/SetupPage.cpp
@@ -76,6 +78,7 @@ if(MSID_BUILD_TESTS)
         Source/PluginEditor.cpp
         Source/About.cpp
         Source/Updates.cpp
+        Source/Keyboard.cpp
         Source/PlayPage.cpp
         Source/SetupPage.cpp
         Source/Ui.cpp

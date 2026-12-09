@@ -29,10 +29,12 @@ const juce::String kDot (juce::CharPointer_UTF8 (" \xc2\xb7 "));
 const char* kModeNames[] = { "lp", "bp", "hp" };
 } // namespace
 
-PlayPage::PlayPage (SidBridgeProcessor& p) : proc (p)
+PlayPage::PlayPage (SidBridgeProcessor& p) : proc (p), typingOn (p.bridge().isStandalone())
 {
     prevPreset.setButtonText (juce::CharPointer_UTF8 ("\xe2\x80\xb9"));
     nextPreset.setButtonText (juce::CharPointer_UTF8 ("\xe2\x80\xba"));
+    prevPreset.getProperties().set ("chevron", -1);
+    nextPreset.getProperties().set ("chevron", 1);
     prevPreset.setTooltip ("Previous preset (right-click: MIDI learn)");
     nextPreset.setTooltip ("Next preset (right-click: MIDI learn)");
     auto step = [this] (int d) {
@@ -182,6 +184,24 @@ PlayPage::PlayPage (SidBridgeProcessor& p) : proc (p)
                                 (juce::Component*) &arpGate, (juce::Component*) &arpBpm, (juce::Component*) &tempoLabel })
         addChildComponent (*c);
 
+    keyState.addListener (this);
+    keyboard.setTooltip (typingOn ? "Click or type to play. Keys A to ' are the white notes, W E T Y U O P the black ones; "
+                                    "Z / X octave down / up, C / V velocity down / up, Tab sustain pedal"
+                                  : "Click to play. Shows the notes held on every input, and in a lighter shade the ones "
+                                    "the SIDs add (chords, octaves, arpeggios, the sustain pedal)");
+    addAndMakeVisible (keyboard);
+    keysLabel.setFont (ui::font (ui::type::caption, true));
+    keysLabel.setColour (juce::Label::textColourId, label);
+    keysLabel.setBorderSize ({});
+    keysLabel.setJustificationType (juce::Justification::topLeft);
+    addAndMakeVisible (keysLabel);
+    keysInfo.setFont (ui::font (ui::type::caption));
+    keysInfo.setColour (juce::Label::textColourId, label);
+    keysInfo.setBorderSize ({});
+    keysInfo.setJustificationType (juce::Justification::topLeft);
+    keysInfo.setTooltip (keyboard.getTooltip());
+    addAndMakeVisible (keysInfo);
+
     goSetup.onClick = [this] { if (onGoToSetup) onGoToSetup(); };
     goSetup.getProperties().set ("border", (int) selBorder.getARGB());
     goSetup.setColour (juce::TextButton::buttonColourId, selBg);
@@ -190,7 +210,58 @@ PlayPage::PlayPage (SidBridgeProcessor& p) : proc (p)
     fillPresets();
 }
 
-PlayPage::~PlayPage() = default;
+PlayPage::~PlayPage()
+{
+    releaseTyping();
+    keyState.allNotesOff (0);   // nothing clicked or typed stays on (a theme change rebuilds the page)
+    keyState.removeListener (this);
+}
+
+// ---------------------------------------------------------------- keyboard and typing
+
+void PlayPage::handleNoteOn (juce::MidiKeyboardState*, int channel, int note, float noteVelocity)
+{
+    proc.bridge().pushUiMidi (juce::MidiMessage::noteOn (channel, note, noteVelocity));
+}
+
+void PlayPage::handleNoteOff (juce::MidiKeyboardState*, int channel, int note, float)
+{
+    proc.bridge().pushUiMidi (juce::MidiMessage::noteOff (channel, note));
+}
+
+void PlayPage::applyTyping (const std::vector<TypingKeys::Event>& events)
+{
+    for (auto& e : events)
+    {
+        if (e.type == TypingKeys::Event::Type::noteOn)
+            keyState.noteOn (1, e.note, (float) e.value / 127.0f);
+        else if (e.type == TypingKeys::Event::Type::noteOff)
+            keyState.noteOff (1, e.note, 0.0f);
+        else
+            proc.bridge().pushUiMidi (juce::MidiMessage::controllerEvent (1, 64, e.value));
+    }
+}
+
+bool PlayPage::typingKeyPressed (const juce::KeyPress& k)
+{
+    return typingOn && TypingKeys::handles (k);
+}
+
+bool PlayPage::typingKeysChanged()
+{
+    if (! typingOn)
+        return false;
+    auto mods = juce::ModifierKeys::getCurrentModifiersRealtime();
+    auto events = typing.update ([] (int key) { return juce::KeyPress::isKeyCurrentlyDown (key); },
+                                 mods.isCommandDown() || mods.isCtrlDown());
+    applyTyping (events);
+    return ! events.empty();
+}
+
+void PlayPage::releaseTyping()
+{
+    applyTyping (typing.releaseAll());
+}
 
 int PlayPage::choice (const char* id) const
 {
@@ -398,6 +469,25 @@ void PlayPage::refresh (const BridgeStatus& st, bool setupDone)
     }
     voices.setVoices (std::move (vs));
 
+    // the keyboard
+    std::bitset<128> sounding;
+    for (auto& v : st.voices)
+        if (v.pitch >= 0 && v.pitch < 128)
+            sounding.set ((size_t) v.pitch);
+    keyboard.setNotes (st.held, sounding);
+    if (typingOn)
+    {
+        // typed notes end when their keys come up, also when the window missed it (inactive)
+        auto* peer = getPeer();
+        if (peer == nullptr || ! peer->isFocused() || ! juce::Process::isForegroundProcess())
+            releaseTyping();
+        else if (typing.anyDown())
+            typingKeysChanged();
+        keyboard.setTypingBase (typing.base());
+        keysInfo.setText ("Octave C" + juce::String (typing.base() / 12 - 1) + "\nVelocity " + juce::String (typing.velocity()),
+                          juce::dontSendNotification);
+    }
+
     // the line right of the presets: learn prompt / result, connection trouble, or a summary
     double now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
     if (st.learnMessage.isNotEmpty() && st.learnMessage != lastLearnMessage)
@@ -460,7 +550,7 @@ void PlayPage::paintOverChildren (juce::Graphics& g)
 {
     if (! showOverlay)
         return;
-    auto r = getLocalBounds().reduced (20).withTrimmedTop (54).withTrimmedBottom (60);
+    auto r = getLocalBounds().reduced (20).withTrimmedTop (54).withTrimmedBottom (60 + kKeyboardHeight + 10);
     g.setColour (bg.withAlpha (0.88f));
     g.fillRoundedRectangle (r.toFloat(), 12.0f);
     g.setColour (bright);
@@ -489,6 +579,13 @@ void PlayPage::resized()
     }
     info.setBounds (bar);
     r.removeFromTop (12);
+
+    auto keyRow = r.removeFromBottom (kKeyboardHeight);
+    auto keyLabels = keyRow.removeFromLeft (kRowLabelWidth);
+    keysLabel.setBounds (keyLabels.removeFromTop (16));
+    keysInfo.setBounds (keyLabels.removeFromTop (32));
+    keyboard.setBounds (keyRow);
+    r.removeFromBottom (10);
 
     // the voice tiles span exactly the width of the voice-mode row above them
     auto voiceRow = r.removeFromBottom (48);

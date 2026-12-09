@@ -390,7 +390,7 @@ void BridgeController::selectPreset (int index)
 void BridgeController::panic()
 {
     std::lock_guard g (cmdMutex);
-    commands.push_back ([] (Engine& e) { e.panic(); });
+    commands.push_back ([this] (Engine& e) { e.panic(); heldChannels.fill (0); });
 }
 
 BridgeStatus BridgeController::status() const
@@ -405,7 +405,10 @@ void BridgeController::setStatus (BridgeStatus::State s, const juce::String& msg
     st.state = s;
     st.message = msg;
     if (s != BridgeStatus::State::connected && s != BridgeStatus::State::retrying)
+    {
         st.voices.clear();
+        st.held.reset();
+    }
 }
 
 // ---------------------------------------------------------------- MIDI in
@@ -433,6 +436,15 @@ bool BridgeController::pushHostMidi (const juce::MidiMessage& m) noexcept
         return false;
     fifoData[(size_t) (w.blockSize1 > 0 ? w.startIndex1 : w.startIndex2)] = *e;
     return true;
+}
+
+void BridgeController::pushUiMidi (const juce::MidiMessage& m)
+{
+    if (auto e = toEvent (m))
+    {
+        std::lock_guard g (directMutex);
+        uiEvents.push_back (*e);
+    }
 }
 
 void BridgeController::handleIncomingMidiMessage (juce::MidiInput* src, const juce::MidiMessage& m)
@@ -827,6 +839,9 @@ void BridgeController::discardHostMidi()
 {
     auto r = fifo.read (fifo.getNumReady());   // consumer side only: safe with the audio thread
     juce::ignoreUnused (r);
+    std::lock_guard g (directMutex);
+    uiEvents.clear();   // a click made while not connected mustn't play on connecting
+    heldChannels.fill (0);
 }
 
 void BridgeController::applyWritebacks()
@@ -841,6 +856,14 @@ void BridgeController::applyWritebacks()
 
 void BridgeController::route (const MidiEvent& e, Port port)
 {
+    if (port == Port::Notes && e.data1 >= 0 && e.data1 < 128)
+    {
+        auto bit = (uint16_t) (1u << (e.channel & 15));
+        if (e.type == MidiEvent::Type::NoteOn && e.data2 > 0)
+            heldChannels[(size_t) e.data1] |= bit;
+        else if (e.type == MidiEvent::Type::NoteOff || e.type == MidiEvent::Type::NoteOn)   // velocity 0 = off
+            heldChannels[(size_t) e.data1] &= (uint16_t) ~bit;
+    }
     if (! learnFeed (e, port))
         engine->handle (e, port);
 }
@@ -854,13 +877,15 @@ void BridgeController::drainEvents()
         for (int i = 0; i < r.blockSize1; ++i) route (fifoData[(size_t) (r.startIndex1 + i)], Port::Notes);
         for (int i = 0; i < r.blockSize2; ++i) route (fifoData[(size_t) (r.startIndex2 + i)], Port::Notes);
     }
-    std::vector<MidiEvent> notes, enc;
+    std::vector<MidiEvent> notes, enc, ui;
     {
         std::lock_guard g (directMutex);
         notes.swap (directNoteEvents);
         enc.swap (directEncoderEvents);
+        ui.swap (uiEvents);
     }
     for (auto& e : notes) route (e, Port::Notes);
+    for (auto& e : ui) route (e, Port::Notes);
     for (auto& e : enc) route (e, Port::Controls);
 
     std::vector<std::function<void (Engine&)>> cmds;
@@ -1060,7 +1085,11 @@ void BridgeController::publishStatus()
     st.voices.clear();
     for (auto& part : engine->parts)
         for (auto& s : part.slots)
-            st.voices.push_back ({ flusher->states[(size_t) s.sid].base, s.voice, s.note.value_or (-1), s.gated });
+            st.voices.push_back ({ flusher->states[(size_t) s.sid].base, s.voice, s.note.value_or (-1), s.gated,
+                                   s.gated && s.note ? *s.note + (int) std::lround (s.offset) : -1 });
+    st.held.reset();
+    for (size_t n = 0; n < heldChannels.size(); ++n)
+        st.held[n] = heldChannels[n] != 0;
 }
 
 void BridgeController::run()

@@ -558,6 +558,109 @@ TEST_CASE ("hardware: C64 audio through the plugin", "[.hardware]")
     CHECK (st.underruns <= 1);   // the first prime may count one
 }
 
+TEST_CASE ("keyboard: clicked notes play the SIDs and it shows what every input holds", "[plugin]")
+{
+    Rig r;
+    std::unique_ptr<juce::AudioProcessorEditor> ed (r.proc.createEditor());
+    auto* editor = dynamic_cast<SidBridgeEditor*> (ed.get());
+    REQUIRE (editor != nullptr);
+    auto& keys = editor->playPage().keyboardState();
+    auto sounds = [&] (int pitch) {
+        for (auto& v : r.proc.bridge().status().voices)
+            if (v.pitch == pitch)
+                return true;
+        return false;
+    };
+    auto held = [&] (int note) { return r.proc.bridge().status().held[(size_t) note]; };
+
+    keys.noteOn (1, 60, 100.0f / 127.0f);   // a click (or a typed key: the same path)
+    CHECK (waitFor ([&] { return (r.fake.at (0xD404) & 1) == 1 && held (60) && sounds (60); }));
+    keys.noteOff (1, 60, 0.0f);
+    CHECK (waitFor ([&] { return (r.fake.at (0xD404) & 1) == 0 && ! held (60) && ! sounds (60); }));
+
+    r.midi (juce::MidiMessage::noteOn (1, 64, (juce::uint8) 100));   // the DAW / a MIDI keyboard
+    CHECK (waitFor ([&] { return held (64); }));
+    r.midi (juce::MidiMessage::noteOff (1, 64));
+    CHECK (waitFor ([&] { return ! held (64); }));
+
+    r.setPlain ("voice_mode", 3.0f);   // Octave: the note an octave up sounds, but no key holds it
+    pump (100);                         // the bridge takes the new mode in before the note
+    keys.noteOn (1, 48, 0.8f);
+    CHECK (waitFor ([&] { return held (48) && sounds (48) && sounds (60) && ! held (60); }));
+
+    ed.reset();   // closing the window (or a theme change rebuilding it) lets go of clicked keys
+    CHECK (waitFor ([&] { return ! held (48) && ! sounds (48); }));
+}
+
+TEST_CASE ("typing keys: the Logic / Ableton layout", "[plugin]")
+{
+    using E = TypingKeys::Event;
+    using T = E::Type;
+    std::set<int> down;
+    auto isDown = [&] (int k) { return down.count (k) > 0; };
+    using Events = std::vector<E>;
+
+    SECTION ("notes, and octave changes while keys are held")
+    {
+        TypingKeys t;
+        down = { 'a' };
+        CHECK (t.update (isDown, false) == Events { { T::noteOn, 60, 100 } });
+        CHECK (t.update (isDown, false).empty());   // still held: nothing new
+        down.insert ('w');
+        CHECK (t.update (isDown, false) == Events { { T::noteOn, 61, 100 } });
+        down = { 'w' };
+        CHECK (t.update (isDown, false) == Events { { T::noteOff, 60, 0 } });
+        down = { 'w', 'x' };                        // octave up while W is held
+        CHECK (t.update (isDown, false).empty());
+        CHECK (t.base() == 72);
+        down = { 'x' };
+        CHECK (t.update (isDown, false) == Events { { T::noteOff, 61, 0 } });   // the note W started
+        down = { 'x', 'k' };
+        CHECK (t.update (isDown, false) == Events { { T::noteOn, 84, 100 } });
+        down = { '\'' };                            // the top key: F, 17 semitones up
+        CHECK (t.update (isDown, false) == Events { { T::noteOff, 84, 0 }, { T::noteOn, 89, 100 } });
+        down = {};
+        t.update (isDown, false);
+        for (int i = 0; i < 4; ++i) { down = { 'x' }; t.update (isDown, false); down = {}; t.update (isDown, false); }
+        CHECK (t.base() == TypingKeys::kHighestBase);   // each press is one octave, up to C6
+        for (int i = 0; i < 8; ++i) { down = { 'z' }; t.update (isDown, false); down = {}; t.update (isDown, false); }
+        CHECK (t.base() == TypingKeys::kLowestBase);
+    }
+
+    SECTION ("velocity steps, the pedal, and command keys")
+    {
+        TypingKeys t;
+        auto tap = [&] (int k) { down = { k }; t.update (isDown, false); down = {}; t.update (isDown, false); };
+        tap ('c');
+        CHECK (t.velocity() == 80);
+        tap ('v'); tap ('v'); tap ('v');
+        CHECK (t.velocity() == 127);
+        for (int i = 0; i < 9; ++i) tap ('c');
+        CHECK (t.velocity() == 1);
+
+        down = { juce::KeyPress::tabKey };
+        CHECK (t.update (isDown, false) == Events { { T::sustain, 0, 127 } });
+        down = {};
+        CHECK (t.update (isDown, false) == Events { { T::sustain, 0, 0 } });
+
+        down = { 's' };
+        CHECK (t.update (isDown, true).empty());     // Cmd+S saves, it doesn't play
+        CHECK (t.update (isDown, false) == Events { { T::noteOn, 62, 1 } });
+        down = { 's', juce::KeyPress::tabKey };
+        t.update (isDown, false);
+        CHECK (t.anyDown());
+        CHECK (t.releaseAll() == Events { { T::noteOff, 62, 0 }, { T::sustain, 0, 0 } });
+        CHECK (! t.anyDown());
+
+        CHECK (TypingKeys::handles (juce::KeyPress ('a')));
+        CHECK (TypingKeys::handles (juce::KeyPress (';')));
+        CHECK (TypingKeys::handles (juce::KeyPress ('z')));
+        CHECK (TypingKeys::handles (juce::KeyPress (juce::KeyPress::tabKey)));
+        CHECK (! TypingKeys::handles (juce::KeyPress ('q')));
+        CHECK (! TypingKeys::handles (juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0)));
+    }
+}
+
 TEST_CASE ("editor snapshot", "[.snapshot]")
 {
     Rig r ("poly", "oxygen-49-mkv");
@@ -570,6 +673,7 @@ TEST_CASE ("editor snapshot", "[.snapshot]")
     for (int n : { 48, 52, 55 })
         r.midi (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100));
     REQUIRE (waitFor ([&] { return r.proc.bridge().status().presetName == "Resonant Sweep"; }));
+    r.proc.bridge().setStandalone (true);   // as the app looks: the typing letters on the keys
     std::unique_ptr<juce::AudioProcessorEditor> ed (r.proc.createEditor());
     auto* editor = dynamic_cast<SidBridgeEditor*> (ed.get());
     REQUIRE (editor != nullptr);
@@ -584,7 +688,13 @@ TEST_CASE ("editor snapshot", "[.snapshot]")
     auto base = juce::SystemStats::getEnvironmentVariable ("MSID_SNAPSHOT", "/tmp/sidwire.png");
     editor->showTab (SidBridgeEditor::Tab::play);
     shoot (base);
-    r.setPlain ("voice_mode", 5.0f);   // chord
+    r.setPlain ("voice_mode", 5.0f);   // chord: the added notes light up in a lighter shade
+    pump (100);
+    for (int n : { 48, 52, 55 })
+        r.midi (juce::MidiMessage::noteOff (1, n));
+    pump (100);
+    for (int n : { 48, 52 })
+        r.midi (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100));
     shoot (base.replace (".png", "-chord.png"));
     r.setPlain ("voice_mode", 0.0f);
     editor->showTab (SidBridgeEditor::Tab::setup);

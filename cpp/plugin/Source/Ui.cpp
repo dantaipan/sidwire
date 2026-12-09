@@ -231,8 +231,20 @@ juce::Label* LookAndFeel::createSliderTextBox (juce::Slider& s)
 
 void LookAndFeel::drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool)
 {
-    g.setFont (getTextButtonFont (b, b.getHeight()));
     g.setColour (b.findColour (b.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId));
+    if (int dir = b.getProperties().getWithDefault ("chevron", 0); dir != 0)   // -1 = left, 1 = right
+    {
+        // drawn, not a glyph: a "‹" at button size is a speck. Matches the menus' arrow.
+        auto c = b.getLocalBounds().toFloat().getCentre();
+        float w = 3.0f, h = 6.0f;   // a right angle, as the menus draw it, 12 px tall
+        juce::Path p;
+        p.startNewSubPath (c.x - w * (float) dir, c.y - h);
+        p.lineTo (c.x + w * (float) dir, c.y);
+        p.lineTo (c.x - w * (float) dir, c.y + h);
+        g.strokePath (p, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        return;
+    }
+    g.setFont (getTextButtonFont (b, b.getHeight()));
     int padLeft = b.getProperties().getWithDefault ("padLeft", 0);   // room for an icon / dot
     g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (8, 2).withTrimmedLeft (padLeft),
                       padLeft > 0 ? juce::Justification::centredLeft : juce::Justification::centred, 1, 1.0f);
