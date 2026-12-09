@@ -15,7 +15,7 @@ There are two front ends, and both use the same engine:
   `cpp/`. Up to version 0.1.1 it was called SID Bridge (see [the 0.2.0 notes](docs/releases/v0.2.0.md)
   if you have that installed).
 
-![SIDwire: the Play tab, with the arpeggiator running over a held chord](docs/sidwire-plugin.png)
+![SIDwire: the Play tab, with the arpeggiator running over a chord held on the keyboard](docs/sidwire-plugin.png)
 
 ## What it does
 
