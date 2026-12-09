@@ -81,14 +81,21 @@ def detect_sids(host: str, password: str = "") -> dict[int, list[str]]:
 
     addr, sockets = get("SID Addressing"), get("SID Sockets Configuration")
     found: dict[int, list[str]] = {}
+    undetected: list[tuple[int, str]] = []   # empty sockets report "None": used only if nothing else is
     for n in (1, 2):
         a = addr.get(f"SID Socket {n} Address", "Unmapped")
         if sockets.get(f"SID Socket {n}") == "Enabled" and a.startswith("$"):
             chip = sockets.get(f"SID Detected Socket {n}", "?")
-            found.setdefault(int(a[1:], 16), []).append(f"socket {n} ({chip})")
+            if chip == "None":
+                undetected.append((int(a[1:], 16), f"socket {n} (none detected)"))
+            else:
+                found.setdefault(int(a[1:], 16), []).append(f"socket {n} ({chip})")
         a = addr.get(f"UltiSID {n} Address", "Unmapped")
         if a.startswith("$"):
             found.setdefault(int(a[1:], 16), []).append(f"UltiSID {n}")
+    if not found:
+        for base, source in undetected:
+            found.setdefault(base, []).append(source)
     return dict(sorted(found.items()))
 
 

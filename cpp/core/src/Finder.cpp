@@ -1,4 +1,5 @@
 #include "msid/Finder.h"
+#include "msid/RestGet.h"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -14,57 +15,6 @@
 namespace msid {
 
 namespace {
-
-std::string jsonString (const std::string& body, const std::string& key)
-{
-    auto k = body.find ("\"" + key + "\"");
-    if (k == std::string::npos)
-        return {};
-    auto colon = body.find (':', k);
-    auto q1 = colon == std::string::npos ? colon : body.find ('"', colon);
-    auto q2 = q1 == std::string::npos ? q1 : body.find ('"', q1 + 1);
-    if (q2 == std::string::npos)
-        return {};
-    return body.substr (q1 + 1, q2 - q1 - 1);
-}
-
-/// GET /v1/info; returns the HTTP status (0 = no answer) and the body.
-int getInfo (const std::string& ip, int port, const std::string& password, std::string& body)
-{
-    int s = ::socket (AF_INET, SOCK_STREAM, 0);
-    if (s < 0)
-        return 0;
-    timeval tv { 2, 0 };
-    setsockopt (s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    setsockopt (s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-#ifdef SO_NOSIGPIPE
-    int one = 1;
-    setsockopt (s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-#endif
-    sockaddr_in a {};
-    a.sin_family = AF_INET;
-    a.sin_port = htons ((uint16_t) port);
-    if (inet_pton (AF_INET, ip.c_str(), &a.sin_addr) != 1 || ::connect (s, (sockaddr*) &a, sizeof a) != 0)
-    {
-        ::close (s);
-        return 0;
-    }
-    std::string req = "GET /v1/info HTTP/1.1\r\nHost: " + ip + "\r\n";
-    if (! password.empty())
-        req += "X-Password: " + password + "\r\n";
-    req += "Connection: close\r\n\r\n";
-    ::send (s, req.data(), req.size(), 0);
-    std::string resp;
-    char buf[2048];
-    for (ssize_t n; (n = ::recv (s, buf, sizeof buf, 0)) > 0 && resp.size() < 65536;)
-        resp.append (buf, (size_t) n);
-    ::close (s);
-    if (resp.size() < 12 || resp.rfind ("HTTP/", 0) != 0)
-        return 0;
-    auto hdrEnd = resp.find ("\r\n\r\n");
-    body = hdrEnd == std::string::npos ? std::string() : resp.substr (hdrEnd + 4);
-    return std::atoi (resp.substr (9, 3).c_str());
-}
 
 uint32_t net24 (const std::string& ip)
 {
@@ -197,7 +147,7 @@ std::vector<FoundDevice> findUltimates (const FindOptions& o, const std::functio
             std::string body;
             FoundDevice d;
             d.ip = ip;
-            int status = getInfo (ip, o.port, o.password, body);
+            int status = httpGet (ip, o.port, o.password, "/v1/info", body);
             if (status == 200 && parseUltimateInfo (body, d))
                 found.push_back (d);
             else if (status == 403)

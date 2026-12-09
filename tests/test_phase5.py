@@ -230,6 +230,15 @@ def test_detect_sids(monkeypatch):
     monkeypatch.setattr(bridge.requests, "get", fake_get)
     assert bridge.detect_sids("x") == {0xD400: ["socket 1 (6581)", "UltiSID 1"]}
 
+    # emulated only: an empty socket ("None") adds nothing while an UltiSID is mapped...
+    pages["SID Addressing"].update({"SID Socket 2 Address": "$D500", "UltiSID 1 Address": "$D420"})
+    pages["SID Sockets Configuration"].update({"SID Socket 1": "Enabled", "SID Socket 2": "Enabled",
+                                               "SID Detected Socket 1": "None", "SID Detected Socket 2": "None"})
+    assert bridge.detect_sids("x") == {0xD420: ["UltiSID 1"]}
+    # ... but is still played when it is the only SID (the C64U sometimes misses a real chip)
+    pages["SID Addressing"].update({"SID Socket 2 Address": "Unmapped", "UltiSID 1 Address": "Unmapped"})
+    assert bridge.detect_sids("x") == {0xD400: ["socket 1 (none detected)"]}
+
 
 def test_instance_lock(tmp_path):
     import subprocess, sys

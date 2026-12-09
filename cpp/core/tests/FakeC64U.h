@@ -60,6 +60,14 @@ public:
                            "\"hostname\" : \"C64-Ultimate-FAKE\", \"errors\" : [  ] }";
     int infoStatus = 200;
     std::atomic<int> refuseAudioStarts { 0 };   // answer this many audio:start requests with 503
+    // GET /v1/configs/<category> replies, by URL-encoded category: two 6581s at $D400 / $D420 unless
+    // a test changes them (set before connecting; a missing category gets the plain reply)
+    std::map<std::string, std::string> configs {
+        { "SID%20Addressing", "{ \"SID Addressing\" : { \"SID Socket 1 Address\" : \"$D400\", \"SID Socket 2 Address\" : \"$D420\", "
+                              "\"UltiSID 1 Address\" : \"Unmapped\", \"UltiSID 2 Address\" : \"Unmapped\" }, \"errors\" : [  ] }" },
+        { "SID%20Sockets%20Configuration", "{ \"SID Sockets Configuration\" : { \"SID Socket 1\" : \"Enabled\", \"SID Socket 2\" : \"Enabled\", "
+                                           "\"SID Detected Socket 1\" : \"6581\", \"SID Detected Socket 2\" : \"6581\" }, \"errors\" : [  ] }" },
+    };
     std::map<int, uint8_t> mem;
     std::mutex m;
 
@@ -116,6 +124,13 @@ private:
                 std::lock_guard g (m);
                 reply = infoBody;
                 code = infoStatus;
+            }
+            else if (status == 200 && line.rfind ("GET /v1/configs/", 0) == 0)
+            {
+                auto cat = line.substr (16, line.find (' ', 16) - 16);
+                std::lock_guard g (m);
+                if (auto it = configs.find (cat); it != configs.end())
+                    reply = it->second;
             }
             else if (status == 200 && q != std::string::npos && line.rfind ("GET", 0) == 0)
             {

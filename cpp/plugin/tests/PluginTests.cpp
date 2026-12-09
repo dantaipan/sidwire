@@ -330,7 +330,7 @@ struct FakeAudioStream
 };
 
 /// The UDP port the plugin asked the fake C64U to stream to (0 until it has).
-int streamPortRequested (FakeC64U& fake)
+static int streamPortRequested (FakeC64U& fake)
 {
     std::lock_guard g (fake.m);
     int port = 0;
@@ -554,6 +554,7 @@ TEST_CASE ("hardware: C64 audio through the plugin", "[.hardware]")
                  (unsigned long long) st.packets, (unsigned long long) st.lost, (unsigned long long) st.underruns,
                  st.bufferMs, st.ratio, proc.bridge().status().message.toRawUTF8());
     std::printf ("%s\n", proc.bridge().status().audio.toRawUTF8());
+    std::printf ("SIDs: %s\n", proc.bridge().status().sids.toRawUTF8());
     CHECK (st.underruns <= 1);   // the first prime may count one
 }
 
@@ -1272,4 +1273,110 @@ TEST_CASE ("the Stream C64U audio switch shows its track on the header in every 
     }
     ui::themeFile().deleteFile();
     ui::setPalette (ui::palettes().front().name);
+}
+
+// ---------------------------------------------------------------- SID addresses
+
+namespace {
+
+std::string oneSocketAt (const char* addr)
+{
+    return std::string ("{ \"SID Addressing\" : { \"SID Socket 1 Address\" : \"") + addr
+         + "\", \"SID Socket 2 Address\" : \"Unmapped\", \"UltiSID 1 Address\" : \"Unmapped\", "
+           "\"UltiSID 2 Address\" : \"Unmapped\" }, \"errors\" : [  ] }";
+}
+
+/// A processor connected to fake with these bases / layout.
+void connectTo (SidBridgeProcessor& proc, FakeC64U& fake, const juce::String& bases = "auto", const juce::String& layout = "poly")
+{
+    BridgeSettings s;
+    s.host = "127.0.0.1:" + juce::String (fake.port);
+    s.transport = "http";
+    s.encoderPort = "-";
+    s.bases = bases;
+    s.layout = layout;
+    proc.bridge().setSettings (s);
+    REQUIRE (waitFor ([&] { return proc.bridge().status().state == BridgeStatus::State::connected; }));
+    REQUIRE (waitFor ([&] { return proc.bridge().status().sidAddresses.isNotEmpty(); }));
+}
+
+bool wroteBetween (FakeC64U& fake, int lo, int hi)
+{
+    std::lock_guard g (fake.m);
+    for (auto& r : fake.requests)
+        if (auto q = r.find ("address="); q != std::string::npos && r.find ("writemem") != std::string::npos)
+            if (int a = std::stoi (r.substr (q + 8, 4), nullptr, 16); a >= lo && a <= hi)
+                return true;
+    return false;
+}
+
+} // namespace
+
+TEST_CASE ("SID addresses: auto plays exactly the SIDs the C64U has mapped (here one)", "[plugin]")
+{
+    FakeC64U fake;
+    fake.configs["SID%20Addressing"] = oneSocketAt ("$D400");
+    SidBridgeProcessor proc;
+    connectTo (proc, fake);
+    auto st = proc.bridge().status();
+    CHECK (st.sids == "Found: $D400 socket 1 (6581)");
+    CHECK (st.sidAddresses == "$D400");
+    CHECK_FALSE (st.sidsProblem);
+    CHECK (waitFor ([&] { return proc.bridge().status().voices.size() == 3; }));   // one SID: 3 voices
+
+    for (int n : { 48, 52, 55, 60, 64, 67 })   // six notes: only three voices to play them on
+    {
+        juce::AudioBuffer<float> buf (2, 64);
+        juce::MidiBuffer mb;
+        mb.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) 100), 0);
+        proc.processBlock (buf, mb);
+    }
+    CHECK (waitFor ([&] { return (fake.at (0xD404) & 1) && (fake.at (0xD40B) & 1) && (fake.at (0xD412) & 1); }));
+    pump (100);
+    CHECK_FALSE (wroteBetween (fake, 0xD420, 0xD43F));   // nothing for a second SID that isn't there
+}
+
+TEST_CASE ("SID addresses: a mapping that can't be read falls back to D400,D420 and says so", "[plugin]")
+{
+    FakeC64U fake;
+    fake.configs.clear();   // answers, but not the SID settings
+    SidBridgeProcessor proc;
+    connectTo (proc, fake);
+    auto st = proc.bridge().status();
+    CHECK (st.sidAddresses == "$D400, $D420");
+    CHECK (st.sids == "Couldn't read the C64U's SID mapping (this C64U doesn't report its SID mapping): using $D400, $D420");
+    CHECK (st.sidsProblem);
+}
+
+TEST_CASE ("SID addresses: typed lists are kept and checked; the old default becomes auto", "[plugin]")
+{
+    auto saved = [] (const char* bases) {
+        auto t = BridgeSettings {}.toValueTree();
+        t.setProperty ("bases", bases, nullptr);
+        return BridgeSettings::fromValueTree (t).bases;
+    };
+    CHECK (BridgeSettings {}.bases == "auto");
+    CHECK (saved ("D400,D420") == "auto");   // the old default, nearly always untouched
+    CHECK (saved ("$D400, $D420") == "auto");
+    CHECK (saved ("D400") == "D400");
+    CHECK (saved ("D400,D420,D440") == "D400,D420,D440");
+
+    {
+        FakeC64U fake;   // two SIDs mapped, at D400 and D420
+        SidBridgeProcessor proc;
+        connectTo (proc, fake, "D400,D440");
+        auto st = proc.bridge().status();
+        CHECK (st.sidAddresses == "$D400, $D440");
+        CHECK (st.sids == "Using $D400, $D440; the C64U has $D400 socket 1 (6581), $D420 socket 2 (6581); nothing is mapped at $D440");
+        CHECK (st.sidsProblem);
+    }
+    {
+        FakeC64U fake;
+        fake.configs["SID%20Addressing"] = oneSocketAt ("$D400");
+        SidBridgeProcessor proc;
+        connectTo (proc, fake, "auto", "split");
+        auto st = proc.bridge().status();
+        CHECK (st.sids == "Found: $D400 socket 1 (6581); split needs two SIDs: playing poly");
+        CHECK (st.sidsProblem);
+    }
 }

@@ -119,6 +119,20 @@ To use it:
    - **Your C64 Ultimate**: it searches your network by itself (**Find** does it again) and
      connects when it finds one. You can also type the address. "More settings" has the
      network password, SID addresses, DMA or HTTP, and PAL or NTSC.
+   - **SID addresses** is empty by default, which means Auto: SIDwire asks the C64U which SIDs
+     it has mapped (in its "SID Addressing" settings) and plays exactly those. One SID gives 3
+     voices, two give 6, and up to four give 12. The empty field shows the addresses in use,
+     and its tooltip says what is at each one. If the C64U's settings can't be read, SIDwire
+     uses $D400 and $D420 and says so at the bottom of Setup. You can also type addresses
+     yourself, e.g. `D400,D420`.
+   - **Real and emulated SIDs mix**: SIDwire doesn't mind whether an address is answered by a
+     chip in a socket or by an UltiSID (the C64U's emulated SID). Map socket 1 to $D400 and
+     UltiSID 1 to $D420, for example, and each plays half the voices; with the split layout,
+     channel 1 plays the real chip and channel 2 the UltiSID. A socket and an UltiSID mapped
+     to the same address both play every note on it, layered.
+   - **No chips in the sockets?** Auto plays the UltiSIDs, so SIDwire works fully with the
+     C64U's emulated SIDs alone. An empty socket (the C64U shows "None" as its detected chip)
+     is skipped, unless nothing else is mapped.
    - **Your keyboard**: pick your controller's **Profile**. **Notes in** can open a keyboard
      directly (lowest latency in the standalone app; host MIDI is then ignored). **Controls in**
      is a second input for knobs and buttons; "Auto" uses the one named in the profile.

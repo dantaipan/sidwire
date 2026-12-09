@@ -39,7 +39,7 @@ SetupPage::SetupPage (SidBridgeProcessor& p) : proc (p)
     host.setTextToShowWhenEmpty ("192.168.x.x", label);
     password.setPasswordCharacter ((juce::juce_wchar) 0x2022);
     password.setTextToShowWhenEmpty ("none", label);
-    bases.setTooltip ("SID base addresses, e.g. D400,D420");
+    bases.setTextToShowWhenEmpty ("Auto", label);
     for (auto* t : { &host, &password, &bases })
     {
         t->setFont (ui::font (ui::type::body));
@@ -256,7 +256,7 @@ void SetupPage::loadSettings()
     auto s = proc.bridge().getSettings();
     host.setText (s.host, false);
     password.setText (s.password, false);
-    bases.setText (s.bases, false);
+    bases.setText (s.bases.equalsIgnoreCase ("auto") ? juce::String() : s.bases, false);   // empty = auto
     via.setSelected (s.transport == "http" ? 1 : 0);
     video.setSelected (s.video == "NTSC" ? 1 : 0);
     layout.setSelected (s.layout == "split" ? 1 : 0);
@@ -274,7 +274,7 @@ void SetupPage::pushSettings()
     auto s = proc.bridge().getSettings();   // keeps what this page doesn't show
     s.host = host.getText().trim();
     s.password = password.getText();
-    s.bases = bases.getText().trim();
+    s.bases = bases.getText().trim().isEmpty() ? juce::String ("auto") : bases.getText().trim();
     s.transport = via.selected() == 1 ? "http" : "dma";
     s.video = video.selected() == 1 ? "NTSC" : "PAL";
     s.layout = layout.selected() == 1 ? "split" : "poly";
@@ -510,6 +510,14 @@ void SetupPage::refresh (const BridgeStatus& st)
                           : (st.message.isNotEmpty() ? st.message : juce::String ("Enter your C64U's address or press Find."));
     if (st.notice.isNotEmpty())
         readyLine << "   ! " << st.notice;
+    if (connected && st.sidsProblem)
+        readyLine << "   ! " << st.sids;
+    auto basesHint = connected && st.sidAddresses.isNotEmpty() ? "Auto (" + st.sidAddresses + ")" : juce::String ("Auto");
+    if (basesHint != bases.getTextToShowWhenEmpty())
+        bases.setTextToShowWhenEmpty (basesHint, label);
+    bases.setTooltip ("Empty = Auto: the SIDs the C64U has mapped (sockets with real chips, UltiSIDs). "
+                      "Or type addresses, e.g. D400,D420."
+                      + (connected && st.sids.isNotEmpty() ? "\n" + st.sids : juce::String()));
     if (nowReady != ready)
     {
         ready = nowReady;

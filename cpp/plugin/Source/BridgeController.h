@@ -14,6 +14,7 @@
 
 #include "msid/Engine.h"
 #include "msid/DmaSocketTransport.h"
+#include "msid/SidDetect.h"
 #include "msid/Finder.h"
 #include "msid/HttpTransport.h"
 
@@ -33,7 +34,7 @@ struct BridgeSettings
     juce::String host, password;
     juce::String layout = "poly";        // poly | split
     juce::String mode = "poly";          // poly | mono
-    juce::String bases = "D400,D420";    // SID base addresses (hex, comma separated)
+    juce::String bases = "auto";         // "auto" = what the C64U has mapped; else SID base addresses (hex, comma separated)
     juce::String video = "PAL";          // PAL | NTSC
     juce::String transport = "dma";      // dma (Ultimate DMA Service, TCP 64; falls back to HTTP) | http
     juce::String notePort;               // direct MIDI input for notes ("" = host MIDI)
@@ -64,6 +65,9 @@ struct BridgeStatus
     juce::String via;                    // "DMA" or "HTTP ..."
     juce::String audio;                  // C64 audio stream state ("" = off)
     juce::String notice;                 // a problem with the profile / presets file ("" = none)
+    juce::String sids;                   // which SIDs are played, e.g. "Found: $D400 socket 1 (6581)"
+    juce::String sidAddresses;           // the addresses in use, e.g. "$D400, $D420"
+    bool sidsProblem = false;            // sids needs the user's attention (fallback, unmapped address, split on one SID)
     juce::String profileName;
     msid::Profile profile;               // the profile in use (for "what controls this" badges)
     juce::String learnTarget;            // MIDI learn waiting for a control ("" = not learning)
@@ -166,7 +170,9 @@ private:
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
 
     bool connect();
-    void startAudio (const BridgeSettings&);   // the C64U's audio stream; retried by run() until it starts
+    void startAudio (const BridgeSettings&);
+    /// The SID addresses to drive: the C64U's mapping for 'auto', else the typed list (sets sidsInfo).
+    std::vector<uint16_t> sidBases (const BridgeSettings&, const juce::String& hostOnly, int port);   // the C64U's audio stream; retried by run() until it starts
     void disconnect();
     void drainEvents();
     void syncParams();
@@ -242,6 +248,8 @@ private:
     juce::String via;
     AudioStreamReceiver audio;
     juce::String audioError;
+    juce::String sidsInfo, sidAddresses;  // BridgeStatus::sids / sidAddresses
+    bool sidsProblem = false;
     double lastAudioTry = 0, audioRetryS = 1.0;   // backs off to 8 s while the C64U will not stream
     std::unique_ptr<msid::Flusher> flusher;
     std::unique_ptr<msid::Engine> engine;

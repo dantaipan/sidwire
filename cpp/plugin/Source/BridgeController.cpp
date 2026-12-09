@@ -39,6 +39,10 @@ BridgeSettings BridgeSettings::fromValueTree (const juce::ValueTree& t)
     s.layout = t.getProperty ("layout", s.layout);
     s.mode = t.getProperty ("mode", s.mode);
     s.bases = t.getProperty ("bases", s.bases);
+    // "D400,D420" was the default before "auto": nearly always untouched, and auto finds the same
+    // two SIDs on a usual C64U (and falls back to them when it can't tell)
+    if (s.bases.removeCharacters (" $").equalsIgnoreCase ("D400,D420"))
+        s.bases = "auto";
     s.video = t.getProperty ("video", s.video);
     s.transport = t.getProperty ("transport", s.transport);
     s.notePort = t.getProperty ("notePort", s.notePort);
@@ -516,14 +520,6 @@ bool BridgeController::connect()
         return false;
     }
 
-    std::vector<SidState> states;
-    int clock = s.video.equalsIgnoreCase ("NTSC") ? kNtscClock : kPalClock;
-    for (auto& b : juce::StringArray::fromTokens (s.bases, ", ;", ""))
-        if (b.trim().isNotEmpty())
-            states.emplace_back ((uint16_t) b.trim().removeCharacters ("$x").getHexValue32(), clock);
-    if (states.empty())
-        states.emplace_back (0xD400, clock);
-
     HttpTransport::Options o;
     o.password = s.password.toStdString();
     auto hostOnly = s.host.trim();
@@ -532,6 +528,11 @@ bool BridgeController::connect()
         o.port = hostOnly.fromLastOccurrenceOf (":", false, false).getIntValue();
         hostOnly = hostOnly.upToLastOccurrenceOf (":", false, false);
     }
+
+    std::vector<SidState> states;
+    int clock = s.video.equalsIgnoreCase ("NTSC") ? kNtscClock : kPalClock;
+    for (auto base : sidBases (s, hostOnly, o.port))
+        states.emplace_back (base, clock);
     bool dma = s.transport == "dma";
     via = {};
     http = nullptr;
@@ -643,6 +644,74 @@ bool BridgeController::connect()
         notesPort = cfg.profile.notesPort.empty() ? juce::String ("*") : juce::String (cfg.profile.notesPort);   // "*" = first input
     requestDirectPorts (notesPort, controlsPort != notesPort ? controlsPort : juce::String());
     return true;
+}
+
+std::vector<uint16_t> BridgeController::sidBases (const BridgeSettings& s, const juce::String& hostOnly, int port)
+{
+    // what the C64U has mapped (sockets = real chips, UltiSIDs = emulated); a quick failure is
+    // tried twice more when it decides the SIDs: macOS can refuse a just-launched app's first
+    // local-network connections for a moment
+    bool autoBases = s.bases.trim().isEmpty() || s.bases.trim().equalsIgnoreCase ("auto");
+    std::vector<FoundSid> found;
+    std::string error;
+    bool detected = false;
+    for (int attempt = 0; attempt < (autoBases ? 3 : 1) && ! threadShouldExit(); ++attempt)
+    {
+        auto t0 = juce::Time::getMillisecondCounterHiRes();
+        detected = detectSids (hostOnly.toStdString(), port, s.password.toStdString(), found, error);
+        if (detected || juce::Time::getMillisecondCounterHiRes() - t0 > 300 || attempt == 2)
+            break;
+        juce::Thread::sleep (400);
+    }
+    auto hex = [] (uint16_t b) { return juce::String::formatted ("$%04X", (unsigned) b); };
+    std::vector<uint16_t> bases;
+    sidsProblem = false;
+    if (autoBases)
+    {
+        for (auto& f : found)
+            bases.push_back (f.base);
+        if (! bases.empty())
+            sidsInfo = "Found: " + juce::String (describeSids (found));
+        else
+        {
+            bases = { 0xD400, 0xD420 };
+            sidsProblem = true;
+            sidsInfo = detected ? juce::String ("The C64U has no SID mapped: using $D400, $D420")
+                                : "Couldn't read the C64U's SID mapping (" + juce::String (error) + "): using $D400, $D420";
+        }
+    }
+    else
+    {
+        for (auto& b : juce::StringArray::fromTokens (s.bases, ", ;", ""))
+            if (b.trim().isNotEmpty())
+                bases.push_back ((uint16_t) b.trim().removeCharacters ("$x").getHexValue32());
+        if (bases.empty())
+            bases.push_back (0xD400);
+        juce::StringArray list;
+        for (auto b : bases)
+            list.add (hex (b));
+        sidsInfo = "Using " + list.joinIntoString (", ");
+        if (detected)
+        {
+            sidsInfo << "; the C64U has " << (found.empty() ? juce::String ("no SID mapped") : juce::String (describeSids (found)));
+            for (auto b : bases)
+                if (std::none_of (found.begin(), found.end(), [b] (const FoundSid& f) { return f.base == b; }))
+                {
+                    sidsInfo << "; nothing is mapped at " << hex (b);
+                    sidsProblem = true;
+                }
+        }
+    }
+    if (s.layout == "split" && bases.size() < 2)
+    {
+        sidsInfo << "; split needs two SIDs: playing poly";
+        sidsProblem = true;
+    }
+    juce::StringArray inUse;
+    for (auto b : bases)
+        inUse.add (hex (b));
+    sidAddresses = inUse.joinIntoString (", ");
+    return bases;
 }
 
 void BridgeController::startAudio (const BridgeSettings& s)
@@ -981,6 +1050,9 @@ void BridgeController::publishStatus()
     {
         std::lock_guard pg (presetsMutex);
         st.notice = profileNotice;
+        st.sids = sidsInfo;
+        st.sidAddresses = sidAddresses;
+        st.sidsProblem = sidsProblem;
         if (presetsNotice.isNotEmpty())
             st.notice << (st.notice.isEmpty() ? "" : "; ") << presetsNotice;
     }

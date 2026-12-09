@@ -9,7 +9,9 @@ add_library(msid-core STATIC
     src/Presets.cpp
     src/Profile.cpp
     src/Toml.cpp
-    src/Finder.cpp)
+    src/Finder.cpp
+    src/RestGet.cpp
+    src/SidDetect.cpp)
 add_library(msid::core ALIAS msid-core)
 target_include_directories(msid-core PUBLIC include)
 target_compile_features(msid-core PUBLIC cxx_std_20)
@@ -37,6 +39,7 @@ if(MSID_BUILD_TESTS)
         tests/PresetsTests.cpp
         tests/ProfileTests.cpp
         tests/FinderTests.cpp
+        tests/SidDetectTests.cpp
         tests/VectorTests.cpp)
     target_link_libraries(msid-core-tests PRIVATE msid::core Catch2::Catch2WithMain)
     target_compile_definitions(msid-core-tests PRIVATE
