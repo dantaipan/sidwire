@@ -37,6 +37,8 @@ target_sources(SidBridge PRIVATE
     Source/Updates.h
     Source/Keyboard.cpp
     Source/Keyboard.h
+    Source/LocalNetwork.cpp
+    Source/LocalNetwork.h
     Source/PlayPage.cpp
     Source/PlayPage.h
     Source/SetupPage.cpp
@@ -63,6 +65,7 @@ target_link_libraries(SidBridge
         msid::core
         SidBridgeData
         juce::juce_audio_utils
+        "-framework Network"    # LocalNetwork.cpp: is macOS's Local Network privacy blocking us?
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
@@ -79,6 +82,7 @@ if(MSID_BUILD_TESTS)
         Source/About.cpp
         Source/Updates.cpp
         Source/Keyboard.cpp
+        Source/LocalNetwork.cpp
         Source/PlayPage.cpp
         Source/SetupPage.cpp
         Source/Ui.cpp
@@ -95,6 +99,7 @@ if(MSID_BUILD_TESTS)
             msid::core
             SidBridgeData
             juce::juce_audio_utils
+            "-framework Network"
             Catch2::Catch2
         PUBLIC
             juce::juce_recommended_config_flags

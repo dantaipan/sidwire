@@ -1,4 +1,5 @@
 #include "SetupPage.h"
+#include "LocalNetwork.h"
 #include "Migration.h"
 
 using namespace msid;
@@ -182,6 +183,13 @@ SetupPage::SetupPage (SidBridgeProcessor& p) : proc (p)
     startPlaying.getProperties().set ("border", (int) on.getARGB());
     startPlaying.onClick = [this] { if (onStartPlaying) onStartPlaying(); };
     addChildComponent (startPlaying);
+    openLanSettings.setComponentID ("openLanSettings");
+    openLanSettings.setColour (juce::TextButton::buttonColourId, selBg);
+    openLanSettings.setColour (juce::TextButton::textColourOffId, selText);
+    openLanSettings.getProperties().set ("border", (int) selBorder.getARGB());
+    openLanSettings.setTooltip ("Opens System Settings at Privacy & Security: Local Network is in its list");
+    openLanSettings.onClick = [] { localnet::openSettings(); };
+    addChildComponent (openLanSettings);
 
     loadSettings();
 }
@@ -405,6 +413,8 @@ void SetupPage::showFound (const BridgeController::FindState& f)
     }
     if (f.running)
         findText.setText ("Searching your network... " + juce::String (f.progress) + "%", juce::dontSendNotification);
+    else if (f.finished && found.empty() && f.lanBlocked)
+        findText.setText ("Nothing found: " + localnet::hint(), juce::dontSendNotification);
     else if (f.finished && found.empty())
         findText.setText ("No C64 Ultimate found. Is it on this network, with Web Remote Control on "
                           "(C64U menu > Network Settings)? You can also type its address.", juce::dontSendNotification);
@@ -505,9 +515,16 @@ void SetupPage::refresh (const BridgeStatus& st)
     builtinPresets.setEnabled (presetsFile.isNotEmpty());
 
     bool nowReady = connected;
-    readyTitle = connected ? juce::String ("Ready to play") : juce::String ("Not connected yet");
+    bool blocked = ! connected && st.lanBlocked;
+    readyTitle = connected ? juce::String ("Ready to play") : blocked ? localnet::headline() : juce::String ("Not connected yet");
     readyLine = connected ? "Connected to " + s.host + ". Play a key: the voices light up on the Play tab."
+              : blocked   ? localnet::whatToDo()
                           : (st.message.isNotEmpty() ? st.message : juce::String ("Enter your C64U's address or press Find."));
+    if (blocked != lanBlocked)
+    {
+        lanBlocked = blocked;
+        openLanSettings.setVisible (blocked);
+    }
     if (st.notice.isNotEmpty())
         readyLine << "   ! " << st.notice;
     if (connected && st.sidsProblem)
@@ -538,7 +555,7 @@ void SetupPage::paint (juce::Graphics& g)
     g.setColour (ready ? on : warn);
     g.fillEllipse (dot);
     r.removeFromLeft (12);
-    if (ready)
+    if (ready || lanBlocked)
         r.removeFromRight (180);
     g.setColour (bright);
     g.setFont (ui::font (ui::type::lead, true));
@@ -553,6 +570,7 @@ void SetupPage::resized()
     auto r = getLocalBounds().reduced (20, 16);
     auto bar = r.removeFromBottom (60);
     startPlaying.setBounds (bar.removeFromRight (180).reduced (10, 10));
+    openLanSettings.setBounds (startPlaying.getBounds());
     r.removeFromBottom (12);
     int w = (r.getWidth() - 24) / 3;
     c64.setBounds (r.removeFromLeft (w));

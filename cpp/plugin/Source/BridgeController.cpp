@@ -1,4 +1,5 @@
 #include "BridgeController.h"
+#include "LocalNetwork.h"
 
 #include <fcntl.h>
 #include <sys/file.h>
@@ -115,8 +116,12 @@ void BridgeController::startFind()
     findThread = std::thread ([this, o] {
         auto progress = [this] (int p) { std::lock_guard g (findMutex); finding.progress = p; };
         auto found = findOverride ? findOverride (o) : findUltimates (o, progress, &findCancel);
+        // nothing found: is macOS keeping this app off the network?
+        bool blocked = found.empty() && ! findCancel
+                    && localnet::denied (o.alsoNear.empty() ? localnet::someLanAddress() : juce::String (o.alsoNear));
         std::lock_guard g (findMutex);
         finding.found = found;
+        finding.lanBlocked = blocked;
         finding.progress = 100;
         finding.running = false;
         finding.finished = true;
@@ -404,6 +409,8 @@ void BridgeController::setStatus (BridgeStatus::State s, const juce::String& msg
     std::lock_guard g (statusMutex);
     st.state = s;
     st.message = msg;
+    if (s != BridgeStatus::State::retrying)
+        st.lanBlocked = false;
     if (s != BridgeStatus::State::connected && s != BridgeStatus::State::retrying)
     {
         st.voices.clear();
@@ -633,6 +640,8 @@ bool BridgeController::connect()
     lastParam[(size_t) kNumParams + 2] = seenParam[(size_t) kNumParams + 2] = vi;
 
     audioError = {};
+    lanDenied = false;
+    lastLanCheck = -100;   // a new address: check it at once if it can't be reached
     audioRetryS = 0.5;   // a first failure is tried again after 1 s
     if (s.hearC64)
         startAudio (s);
@@ -1040,8 +1049,17 @@ void BridgeController::publishStatus()
         rateT0 = now;
         rateW0 = flusher->writesSent;
     }
+    // can't reach the C64U: ask macOS whether Local Network privacy is the reason (every few s)
+    if (flusher->connected)
+        lanDenied = false;
+    else if (now - lastLanCheck > 5.0)
+    {
+        lastLanCheck = now;
+        lanDenied = localnet::denied (getSettings().host.trim().upToFirstOccurrenceOf (":", false, false));
+    }
     std::lock_guard g (statusMutex);
     auto host = getSettings().host.trim();
+    st.lanBlocked = ! flusher->connected && lanDenied;
     if (flusher->connected)
     {
         {
@@ -1054,7 +1072,7 @@ void BridgeController::publishStatus()
     else
     {
         st.state = BridgeStatus::State::retrying;
-        st.message = "Retrying " + host + ": " + juce::String (flusher->lastError());
+        st.message = lanDenied ? localnet::hint() : "Retrying " + host + ": " + juce::String (flusher->lastError());
     }
     st.latencyMs = http ? http->medianLatencyMs() : 0.0;   // DMA writes have no reply to time
     st.writesPerSec = rate;

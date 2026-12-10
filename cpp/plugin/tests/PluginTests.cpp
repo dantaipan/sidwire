@@ -2,6 +2,7 @@
 // Checks host-parameter -> SID, MIDI -> SID, MIDI -> parameter write-back, programs,
 // the shared instance lock and state round trips.
 #include "FakeC64U.h"
+#include "LocalNetwork.h"
 #include "Migration.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
@@ -659,6 +660,47 @@ TEST_CASE ("typing keys: the Logic / Ableton layout", "[plugin]")
         CHECK (! TypingKeys::handles (juce::KeyPress ('q')));
         CHECK (! TypingKeys::handles (juce::KeyPress ('a', juce::ModifierKeys::commandModifier, 0)));
     }
+}
+
+TEST_CASE ("local network: when macOS blocks the app Setup says so and how to fix it", "[plugin]")
+{
+    localnet::deniedOverride() = [] (const juce::String&) { return true; };
+    SidBridgeProcessor proc;
+    BridgeSettings s;
+    s.host = "127.0.0.1:1";   // nothing answers: the same "can't reach" a blocked app gets
+    s.transport = "http";
+    s.encoderPort = "-";
+    proc.bridge().setSettings (s);
+    REQUIRE (waitFor ([&] { return proc.bridge().status().lanBlocked; }, 5000));
+    CHECK_THAT (proc.bridge().status().message.toStdString(), ContainsSubstring ("Privacy & Security > Local Network"));
+
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    auto* editor = dynamic_cast<SidBridgeEditor*> (ed.get());
+    REQUIRE (editor != nullptr);
+    editor->showTab (SidBridgeEditor::Tab::setup);
+    auto* button = findById (*ed, "openLanSettings");
+    REQUIRE (button != nullptr);
+    CHECK (waitFor ([&] { return button->isVisible(); }));
+
+    // Find coming up empty says why
+    BridgeController::findOverride = [] (const msid::FindOptions&) { return std::vector<msid::FoundDevice> {}; };
+    proc.bridge().startFind();
+    CHECK (waitFor ([&] { auto f = proc.bridge().findState(); return f.finished && f.lanBlocked; }));
+
+    // allowed again (the user turned it on): the hint goes within a check or two
+    localnet::deniedOverride() = [] (const juce::String&) { return false; };
+    CHECK (waitFor ([&] { return ! proc.bridge().status().lanBlocked; }, 8000));
+    CHECK (waitFor ([&] { return ! button->isVisible(); }));
+    BridgeController::findOverride = nullptr;
+    localnet::deniedOverride() = nullptr;
+}
+
+TEST_CASE ("local network: the macOS check answers, and allows this Mac itself", "[plugin]")
+{
+    auto t0 = juce::Time::getMillisecondCounterHiRes();
+    CHECK_FALSE (localnet::denied ("127.0.0.1", 1));
+    CHECK (juce::Time::getMillisecondCounterHiRes() - t0 < 2000.0);
+    CHECK (localnet::headline().startsWith ("macOS is blocking "));
 }
 
 TEST_CASE ("editor snapshot", "[.snapshot]")

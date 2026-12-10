@@ -119,6 +119,11 @@ To use it:
    - **Your C64 Ultimate**: it searches your network by itself (**Find** does it again) and
      connects when it finds one. You can also type the address. "More settings" has the
      network password, SID addresses, DMA or HTTP, and PAL or NTSC.
+   - **Can't reach the C64U, though it's on?** macOS asks once whether SIDwire (or your DAW,
+     for the plug-in) may use the local network, and a macOS upgrade can reset that answer.
+     SIDwire checks this when it can't connect: Setup then says that macOS is blocking it, and
+     **Open Settings** takes you to System Settings → Privacy & Security, where **Local
+     Network** has a switch for it.
    - **SID addresses** is empty by default, which means Auto: SIDwire asks the C64U which SIDs
      it has mapped (in its "SID Addressing" settings) and plays exactly those. One SID gives 3
      voices, two give 6, and up to four give 12. The empty field shows the addresses in use,

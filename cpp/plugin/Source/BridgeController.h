@@ -70,6 +70,7 @@ struct BridgeStatus
     juce::String sids;                   // which SIDs are played, e.g. "Found: $D400 socket 1 (6581)"
     juce::String sidAddresses;           // the addresses in use, e.g. "$D400, $D420"
     bool sidsProblem = false;            // sids needs the user's attention (fallback, unmapped address, split on one SID)
+    bool lanBlocked = false;             // not connected because macOS Local Network privacy blocks this app (message says so)
     juce::String profileName;
     msid::Profile profile;               // the profile in use (for "what controls this" badges)
     juce::String learnTarget;            // MIDI learn waiting for a control ("" = not learning)
@@ -156,6 +157,7 @@ public:
     struct FindState
     {
         bool running = false, finished = false;
+        bool lanBlocked = false;   // found nothing because macOS Local Network privacy blocks this app
         int progress = 0;
         std::vector<msid::FoundDevice> found;
     };
@@ -257,6 +259,8 @@ private:
     juce::String audioError;
     juce::String sidsInfo, sidAddresses;  // BridgeStatus::sids / sidAddresses
     bool sidsProblem = false;
+    bool lanDenied = false;                // the last Local Network check (while not connected)
+    double lastLanCheck = -100;
     double lastAudioTry = 0, audioRetryS = 1.0;   // backs off to 8 s while the C64U will not stream
     std::unique_ptr<msid::Flusher> flusher;
     std::unique_ptr<msid::Engine> engine;

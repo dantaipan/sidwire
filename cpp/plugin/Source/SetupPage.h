@@ -77,6 +77,8 @@ private:
 
     // ready bar
     juce::TextButton startPlaying { "Start playing" };
+    juce::TextButton openLanSettings { "Open Settings" };   // macOS Local Network privacy blocks this app
+    bool lanBlocked = false;
     juce::String readyTitle, readyLine;
     bool ready = false;
     int ticks = 0;
