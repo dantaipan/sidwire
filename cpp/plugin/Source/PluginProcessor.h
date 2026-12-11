@@ -13,7 +13,7 @@ public:
     SidBridgeProcessor();
     ~SidBridgeProcessor() override;
 
-    void prepareToPlay (double sampleRate, int blockSize) override;
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
     bool isBusesLayoutSupported (const BusesLayout&) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;

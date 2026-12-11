@@ -17,6 +17,11 @@ if(MSID_BUILD_TESTS)
     enable_testing()
 endif()
 
+if(MSVC)
+    # sources are UTF-8; many small objects in the JUCE modules
+    add_compile_options(/utf-8 /bigobj)
+endif()
+
 add_subdirectory(core)
 
 if(MSID_BUILD_PLUGIN)

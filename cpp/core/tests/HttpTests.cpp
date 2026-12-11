@@ -6,14 +6,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
-#include <arpa/inet.h>
 #include <atomic>
 #include <cstring>
 #include <map>
-#include <netinet/in.h>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 
 using namespace msid;
 using Catch::Matchers::ContainsSubstring;

@@ -29,6 +29,8 @@ target_sources(SidBridge PRIVATE
     Source/AudioStreamReceiver.h
     Source/BridgeController.cpp
     Source/BridgeController.h
+    Source/InstanceLock.cpp
+    Source/InstanceLock.h
     Source/PluginEditor.cpp
     Source/PluginEditor.h
     Source/About.cpp
@@ -65,7 +67,7 @@ target_link_libraries(SidBridge
         msid::core
         SidBridgeData
         juce::juce_audio_utils
-        "-framework Network"    # LocalNetwork.cpp: is macOS's Local Network privacy blocking us?
+        "$<$<PLATFORM_ID:Darwin>:-framework Network>"    # LocalNetwork.cpp: is macOS's Local Network privacy blocking us?
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
@@ -78,6 +80,7 @@ if(MSID_BUILD_TESTS)
         tests/PluginTests.cpp
         Source/AudioStreamReceiver.cpp
         Source/BridgeController.cpp
+        Source/InstanceLock.cpp
         Source/PluginEditor.cpp
         Source/About.cpp
         Source/Updates.cpp
@@ -99,7 +102,7 @@ if(MSID_BUILD_TESTS)
             msid::core
             SidBridgeData
             juce::juce_audio_utils
-            "-framework Network"
+            "$<$<PLATFORM_ID:Darwin>:-framework Network>"
             Catch2::Catch2
         PUBLIC
             juce::juce_recommended_config_flags

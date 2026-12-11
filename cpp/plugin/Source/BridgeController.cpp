@@ -1,9 +1,6 @@
 #include "BridgeController.h"
 #include "LocalNetwork.h"
 
-#include <fcntl.h>
-#include <sys/file.h>
-#include <unistd.h>
 
 using namespace msid;
 
@@ -466,44 +463,28 @@ void BridgeController::handleIncomingMidiMessage (juce::MidiInput* src, const ju
         directEncoderEvents.push_back (*e);
 }
 
-// ---------------------------------------------------------------- lock (shared with bridge.py)
+// ---------------------------------------------------------------- lock (shared with bridge.py on macOS)
 
 juce::File BridgeController::lockFileFor (const juce::String& host)
 {
-    return juce::File ("/tmp").getChildFile ("midi-sid-bridge-" + host.replaceCharacters (":/", "__") + ".lock");
+   #if JUCE_WINDOWS
+    auto dir = juce::File::getSpecialLocation (juce::File::tempDirectory);
+   #else
+    auto dir = juce::File ("/tmp");
+   #endif
+    return dir.getChildFile ("midi-sid-bridge-" + host.replaceCharacters (":/", "__") + ".lock");
 }
 
 bool BridgeController::acquireLock (const juce::String& host, juce::String& holder)
 {
-    releaseLock();
-    auto path = lockFileFor (host).getFullPathName();
-    int fd = ::open (path.toRawUTF8(), O_RDWR | O_CREAT, 0644);
-    if (fd < 0)
-        return true;   // can't lock (odd /tmp): don't block playing
-    if (::flock (fd, LOCK_EX | LOCK_NB) != 0)
-    {
-        char buf[32] = {};
-        auto n = ::pread (fd, buf, sizeof buf - 1, 0);
-        holder = n > 0 ? juce::String (buf).trim() : "?";
-        ::close (fd);
-        return false;
-    }
-    auto pid = juce::String ((int) ::getpid());
-    ::ftruncate (fd, 0);
-    ::pwrite (fd, pid.toRawUTF8(), (size_t) pid.getNumBytesAsUTF8(), 0);
-    lockFd = fd;
-    return true;
+    std::string who;
+    if (lock.acquire (lockFileFor (host).getFullPathName().toStdString(), who))
+        return true;
+    holder = juce::String (who);
+    return false;
 }
 
-void BridgeController::releaseLock()
-{
-    if (lockFd >= 0)
-    {
-        ::flock (lockFd, LOCK_UN);
-        ::close (lockFd);
-        lockFd = -1;
-    }
-}
+void BridgeController::releaseLock() { lock.release(); }
 
 // ---------------------------------------------------------------- connect / disconnect
 
@@ -659,10 +640,10 @@ bool BridgeController::connect()
     }
     flusher->start();
 
-    auto controlsPort = s.encoderPort.isNotEmpty() ? s.encoderPort : juce::String (cfg.profile.controlsPort);
+    auto controlsPort = s.encoderPort.isNotEmpty() ? s.encoderPort : juce::String (cfg.profile.controlsPortHere());
     auto notesPort = s.notePort;
     if (notesPort.isEmpty() && standaloneApp)
-        notesPort = cfg.profile.notesPort.empty() ? juce::String ("*") : juce::String (cfg.profile.notesPort);   // "*" = first input
+        notesPort = cfg.profile.notesPortHere().empty() ? juce::String ("*") : juce::String (cfg.profile.notesPortHere());   // "*" = first input
     requestDirectPorts (notesPort, controlsPort != notesPort ? controlsPort : juce::String());
     return true;
 }
@@ -783,7 +764,9 @@ void BridgeController::openDirectPorts()
         notes = wantNotes;
         controls = wantControls;
     }
-    auto reopen = [this] (std::unique_ptr<juce::MidiInput>& input, std::atomic<juce::MidiInput*>& ptr, const juce::String& name) {
+    juce::StringArray couldNotOpen;
+    auto reopen = [this, &couldNotOpen] (std::unique_ptr<juce::MidiInput>& input, std::atomic<juce::MidiInput*>& ptr,
+                                         const juce::String& name) {
         if (input != nullptr && name.isNotEmpty() && input->getName() == name)
             return;   // already open
         ptr = nullptr;
@@ -792,12 +775,20 @@ void BridgeController::openDirectPorts()
         input.reset();
         if (name.isEmpty())
             return;
-        if (auto id = findInputIdentifier (name); id.isNotEmpty())
-            if ((input = juce::MidiInput::openDevice (id, this)))
-            {
-                ptr = input.get();
-                input->start();
-            }
+        auto id = findInputIdentifier (name);
+        if (id.isEmpty())
+            return;
+        if ((input = juce::MidiInput::openDevice (id, this)))
+        {
+            ptr = input.get();
+            input->start();
+        }
+        else   // listed but won't open: Windows lets one app at a time have a port
+        {
+            for (auto& d : juce::MidiInput::getAvailableDevices())
+                if (d.identifier == id)
+                    couldNotOpen.addIfNotAlreadyThere (d.name);
+        }
     };
     if (notes == "*")   // standalone, no port named anywhere: the first input that isn't the controls port
     {
@@ -812,6 +803,15 @@ void BridgeController::openDirectPorts()
     reopen (noteInput, notePtr, notes);
     reopen (encoderInput, encoderPtr, controls);
     directNotes = noteInput != nullptr;
+    std::lock_guard g (directMutex);
+    busy = couldNotOpen;
+    anyBusy = ! busy.isEmpty();
+}
+
+juce::StringArray BridgeController::busyPorts() const
+{
+    std::lock_guard g (directMutex);
+    return busy;
 }
 
 juce::String BridgeController::openNotesPort() const
@@ -1048,6 +1048,15 @@ void BridgeController::publishStatus()
         rate = (flusher->writesSent - rateW0) / (now - rateT0);
         rateT0 = now;
         rateW0 = flusher->writesSent;
+    }
+    // a MIDI port another app had: try it again now and then, so closing it there is enough
+    if (anyBusy && now - lastBusyRetry > 3.0)
+    {
+        lastBusyRetry = now;
+        juce::MessageManager::callAsync ([weak = juce::WeakReference<BridgeController> (this)] {
+            if (auto* self = weak.get())
+                self->openDirectPorts();
+        });
     }
     // can't reach the C64U: ask macOS whether Local Network privacy is the reason (every few s)
     if (flusher->connected)

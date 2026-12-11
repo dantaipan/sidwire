@@ -64,7 +64,7 @@ std::vector<Preset> SidBridgeProcessor::builtinPresets()
         return parsePresets (std::string (BinaryData::presets_toml, (size_t) BinaryData::presets_tomlSize),
                              "built-in presets.toml");
     }
-    catch (const std::exception& e)
+    catch ([[maybe_unused]] const std::exception& e)
     {
         DBG ("presets: " << e.what());
         return {};
@@ -137,9 +137,9 @@ bool SidBridgeProcessor::isBusesLayoutSupported (const BusesLayout& layouts) con
     return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
 
-void SidBridgeProcessor::prepareToPlay (double sampleRate, int blockSize)
+void SidBridgeProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    controller->audioStream().prepare (sampleRate, blockSize);
+    controller->audioStream().prepare (sampleRate, samplesPerBlock);
 }
 
 void SidBridgeProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)

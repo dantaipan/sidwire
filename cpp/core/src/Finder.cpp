@@ -1,16 +1,11 @@
 #include "msid/Finder.h"
 #include "msid/RestGet.h"
 
+#include "msid/Net.h"
+
 #include <algorithm>
-#include <arpa/inet.h>
-#include <cerrno>
 #include <chrono>
 #include <cstring>
-#include <fcntl.h>
-#include <netinet/in.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 namespace msid {
 
@@ -26,7 +21,8 @@ uint32_t net24 (const std::string& ip)
 
 std::string ipOf (uint32_t hostOrder)
 {
-    in_addr a { htonl (hostOrder) };
+    in_addr a {};
+    a.s_addr = htonl (hostOrder);
     char buf[INET_ADDRSTRLEN] {};
     inet_ntop (AF_INET, &a, buf, sizeof buf);
     return buf;
@@ -35,55 +31,55 @@ std::string ipOf (uint32_t hostOrder)
 /// Which of these hosts accept a TCP connection on port within connectMs (all at once).
 std::vector<std::string> openHosts (const std::vector<std::string>& hosts, int port, int connectMs)
 {
-    std::vector<int> fds (hosts.size(), -1);
-    std::vector<pollfd> pfd (hosts.size());
+    net::startup();
+    std::vector<net::Socket> fds (hosts.size(), net::kNone);
+    std::vector<size_t> waiting;   // hosts whose connect is under way
     for (size_t i = 0; i < hosts.size(); ++i)
     {
-        pfd[i] = { -1, POLLOUT, 0 };
         sockaddr_in a {};
         a.sin_family = AF_INET;
         a.sin_port = htons ((uint16_t) port);
         if (inet_pton (AF_INET, hosts[i].c_str(), &a.sin_addr) != 1)
             continue;
-        int s = ::socket (AF_INET, SOCK_STREAM, 0);
-        if (s < 0)
+        auto s = net::open (SOCK_STREAM);
+        if (s == net::kNone)
             continue;
         fds[i] = s;
-        fcntl (s, F_SETFL, fcntl (s, F_GETFL) | O_NONBLOCK);
-        int rc = ::connect (s, (sockaddr*) &a, sizeof a);
-        if (rc == 0 || errno == EINPROGRESS)
-            pfd[i].fd = s;
+        net::setNonBlocking (s, true);
+        if (net::connect (s, (sockaddr*) &a, sizeof a) == 0 || net::connectPending (net::lastError()))
+            waiting.push_back (i);
     }
     std::vector<std::string> open;
-    size_t pending = 0;
-    for (auto& p : pfd)
-        pending += p.fd >= 0;
     auto t0 = std::chrono::steady_clock::now();
-    // wait on the clock, not on poll(): refused connections return at once
-    while (pending > 0)
+    // wait on the clock, not on poll(): refused connections return at once. Only the sockets
+    // still waiting go to poll() (Winsock's WSAPoll has no "skip this entry").
+    while (! waiting.empty())
     {
         auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds> (std::chrono::steady_clock::now() - t0).count();
         if (elapsed >= connectMs)
             break;
-        int r = ::poll (pfd.data(), (nfds_t) pfd.size(), (int) (connectMs - elapsed));
-        if (r <= 0)
-            continue;
-        for (size_t i = 0; i < pfd.size(); ++i)
+        std::vector<net::PollFd> pfd (waiting.size());
+        for (size_t k = 0; k < waiting.size(); ++k)
         {
-            if (pfd[i].fd < 0 || ! pfd[i].revents)
-                continue;
-            int err = 0;
-            socklen_t len = sizeof err;
-            getsockopt (pfd[i].fd, SOL_SOCKET, SO_ERROR, &err, &len);
-            if (err == 0 && (pfd[i].revents & POLLOUT))
-                open.push_back (hosts[i]);
-            pfd[i].fd = -1;
-            --pending;
+            pfd[k] = {};
+            pfd[k].fd = net::sys (fds[waiting[k]]);
+            pfd[k].events = POLLOUT;
         }
+        if (net::poll (pfd.data(), pfd.size(), (int) (connectMs - elapsed)) <= 0)
+            continue;
+        std::vector<size_t> still;
+        for (size_t k = 0; k < waiting.size(); ++k)
+        {
+            auto i = waiting[k];
+            if (pfd[k].revents == 0)
+                still.push_back (i);
+            else if (net::pendingError (fds[i]) == 0 && (pfd[k].revents & POLLOUT))
+                open.push_back (hosts[i]);
+        }
+        waiting.swap (still);
     }
-    for (int s : fds)
-        if (s >= 0)
-            ::close (s);
+    for (auto s : fds)
+        net::close (s);
     return open;
 }
 
@@ -100,22 +96,22 @@ bool parseUltimateInfo (const std::string& body, FoundDevice& d)
 std::string localAddress()
 {
     // a UDP "connect" picks the outgoing interface without sending anything
-    int s = ::socket (AF_INET, SOCK_DGRAM, 0);
-    if (s < 0)
+    auto s = net::open (SOCK_DGRAM);
+    if (s == net::kNone)
         return {};
     sockaddr_in a {};
     a.sin_family = AF_INET;
     a.sin_port = htons (80);
     inet_pton (AF_INET, "8.8.8.8", &a.sin_addr);
     std::string ip;
-    if (::connect (s, (sockaddr*) &a, sizeof a) == 0)
+    if (net::connect (s, (sockaddr*) &a, sizeof a) == 0)
     {
         sockaddr_in me {};
         socklen_t len = sizeof me;
-        if (getsockname (s, (sockaddr*) &me, &len) == 0)
+        if (getsockname (net::sys (s), (sockaddr*) &me, &len) == 0)
             ip = ipOf (ntohl (me.sin_addr.s_addr));
     }
-    ::close (s);
+    net::close (s);
     return ip == "0.0.0.0" ? std::string() : ip;
 }
 
@@ -129,8 +125,8 @@ std::vector<FoundDevice> findUltimates (const FindOptions& o, const std::functio
         std::vector<uint32_t> nets;
         if (auto me = net24 (localAddress()))
             nets.push_back (me);
-        if (auto near = net24 (o.alsoNear); near && (nets.empty() || near != nets[0]))
-            nets.push_back (near);
+        if (auto other = net24 (o.alsoNear); other && (nets.empty() || other != nets[0]))   // ("near" is a Windows macro)
+            nets.push_back (other);
         for (auto n : nets)
             for (uint32_t h = 1; h <= 254; ++h)
                 hosts.push_back (ipOf (n | h));

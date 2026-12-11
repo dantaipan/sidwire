@@ -19,6 +19,7 @@
 #include "msid/HttpTransport.h"
 
 #include "AudioStreamReceiver.h"
+#include "InstanceLock.h"
 #include "Profiles.h"
 
 #include <array>
@@ -135,6 +136,9 @@ public:
     bool isStandalone() const noexcept { return standaloneApp.load(); }
     /// The notes port actually opened ("" = none / host MIDI).
     juce::String openNotesPort() const;
+    /// MIDI ports that are there but wouldn't open: on Windows another app has them. Retried
+    /// every few seconds while connected.
+    juce::StringArray busyPorts() const;
 
     void selectPreset (int index);
     void panic();
@@ -242,8 +246,11 @@ private:
     std::unique_ptr<juce::MidiInput> noteInput, encoderInput;            // message thread only
     std::atomic<juce::MidiInput*> notePtr { nullptr }, encoderPtr { nullptr };   // for the MIDI callback
     juce::String wantNotes, wantControls;                                 // guarded by directMutex
+    juce::StringArray busy;                                               // guarded by directMutex
+    std::atomic<bool> anyBusy { false };
+    double lastBusyRetry = 0;
     std::atomic<int> portRequests { 0 };
-    std::mutex directMutex;
+    mutable std::mutex directMutex;
     std::vector<msid::MidiEvent> directNoteEvents, directEncoderEvents, uiEvents;
     std::array<uint16_t, 128> heldChannels {};   // bridge thread: per note, the channels holding it
 
@@ -267,7 +274,7 @@ private:
     // per slot: kNumParams ints, then waveform, filter mode, voice mode
     std::array<int, msid::kNumParams + 3> lastParam {};   // engine value last seen
     std::array<int, msid::kNumParams + 3> seenParam {};   // parameter value last seen
-    int lockFd = -1;
+    InstanceLock lock;
     double lastRetry = 0;
     double rateT0 = 0;
     int rateW0 = 0;

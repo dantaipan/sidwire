@@ -2,10 +2,13 @@
 #include "LocalNetwork.h"
 #include "Migration.h"
 
+#include <cstring>
+
 using namespace msid;
 using namespace ui::colours;
 
 namespace {
+constexpr auto kInUse = " (in use by another app)";
 const juce::String kArrow (juce::CharPointer_UTF8 (" \xe2\x86\x92 "));
 const juce::String kDot (juce::CharPointer_UTF8 (" \xc2\xb7 "));
 } // namespace
@@ -227,7 +230,10 @@ juce::String SetupPage::notesNoneLabel() const
     if (! proc.bridge().isStandalone())
         return "From the host / app";
     auto open = proc.bridge().openNotesPort();
-    return open.isNotEmpty() ? "Auto: " + open : juce::String ("Auto (from the profile)");
+    if (open.isNotEmpty())
+        return "Auto: " + open;
+    auto busy = proc.bridge().busyPorts();
+    return busy.isEmpty() ? juce::String ("Auto (from the profile)") : "Auto: " + busy[0] + kInUse;
 }
 
 // ---------------------------------------------------------------- settings
@@ -237,9 +243,10 @@ void SetupPage::fillPortBox (juce::ComboBox& box, const juce::String& noneLabel,
     box.clear (juce::dontSendNotification);
     box.addItem (noneLabel, 1);
     int id = 2, selected = 1;
+    auto busy = proc.bridge().busyPorts();
     for (auto& d : juce::MidiInput::getAvailableDevices())
     {
-        box.addItem (d.name, id);
+        box.addItem (busy.contains (d.name) ? d.name + kInUse : d.name, id);
         if (d.name == current)
             selected = id;
         ++id;
@@ -256,7 +263,11 @@ juce::String SetupPage::portFrom (const juce::ComboBox& box) const
 {
     if (box.getSelectedId() <= 1)
         return {};
-    return box.getText().upToLastOccurrenceOf (" (not connected)", false, false);
+    auto shown = box.getText();
+    for (auto* suffix : { " (not connected)", kInUse })
+        if (shown.endsWith (suffix))
+            return shown.dropLastCharacters ((int) std::strlen (suffix));
+    return shown;
 }
 
 void SetupPage::loadSettings()

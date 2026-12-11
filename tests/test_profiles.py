@@ -40,6 +40,14 @@ def test_generic_matches_the_classic_cc_map():
     assert g.channel == 0 and g.bend_range == 2 and g.ignore_channels == () and g.notes_port == ""
 
 
+def test_port_names_can_differ_on_windows():
+    p = parse_profile('name = "x"\n[ports]\nnotes = "Mac Keys"\nnotes_windows = "Win Keys"\n'
+                      'controls_windows = "MIDIIN2 (Win Keys)"\n')
+    assert (p.notes_port, p.notes_port_windows, p.controls_port_windows) == ("Mac Keys", "Win Keys", "MIDIIN2 (Win Keys)")
+    with pytest.raises(ProfileError, match="notes_linux"):
+        parse_profile('name = "x"\n[ports]\nnotes_linux = "K"\n')
+
+
 def test_oxygen_profile_contents():
     o = load_profile("oxygen-49-mkv")
     knobs = [c for c in o.controls if c.port == "controls" and c.kind == "cc"]

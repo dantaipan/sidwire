@@ -6,6 +6,7 @@
 #include "msid/Flusher.h"
 
 #include <chrono>
+#include <cstdint>
 #include <deque>
 #include <mutex>
 #include <string>
@@ -43,14 +44,14 @@ public:
 private:
     void writeOne (uint16_t address, const uint8_t* data, size_t len);
     void request (uint16_t address, const uint8_t* data, size_t len);
-    int takeSocket();
+    std::intptr_t takeSocket();   // net::Socket
     void startConnect();
     void dropSpare();
-    int connectBlocking();
+    std::intptr_t connectBlocking();
 
     std::string host;
     Options o;
-    int spareFd = -1;
+    std::intptr_t spareFd = -1;
     std::chrono::steady_clock::time_point spareTime;
     mutable std::mutex latMutex;
     std::deque<double> lat;

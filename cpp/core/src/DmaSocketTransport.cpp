@@ -1,14 +1,6 @@
 #include "msid/DmaSocketTransport.h"
 
-#include <arpa/inet.h>
-#include <cerrno>
-#include <cstring>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
-#include <sys/socket.h>
-#include <unistd.h>
+#include "msid/Net.h"
 
 namespace msid {
 
@@ -17,7 +9,7 @@ struct SocketError : std::runtime_error   // retryable connection trouble (vs Tr
 {
     using std::runtime_error::runtime_error;
 };
-SocketError sockErr (const char* what) { return SocketError (std::string ("DMA service ") + what + ": " + std::strerror (errno)); }
+SocketError sockErr (const char* what) { return SocketError (std::string ("DMA service ") + what + ": " + net::lastErrorText()); }
 } // namespace
 
 DmaSocketTransport::DmaSocketTransport (std::string h, int p, std::string pw, double t, int r, int mif, double ka)
@@ -41,33 +33,25 @@ void DmaSocketTransport::close()
 {
     if (fd >= 0)
     {
-        ::close (fd);
+        net::close (fd);
         fd = -1;
     }
 }
 
 void DmaSocketTransport::connectNow()
 {
-    addrinfo hints {}, *res = nullptr;
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo (host.c_str(), std::to_string (port).c_str(), &hints, &res) != 0 || res == nullptr)
+    sockaddr_in addr;
+    if (! net::resolve (host, port, addr))
         throw TransportError ("DMA service: cannot resolve " + host);
-    int s = ::socket (AF_INET, SOCK_STREAM, 0);
-    timeval tv { (time_t) timeout, (suseconds_t) ((timeout - (double) (time_t) timeout) * 1e6) };
-    setsockopt (s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    setsockopt (s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-    int one = 1;
-    setsockopt (s, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-#ifdef SO_NOSIGPIPE
-    setsockopt (s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-#endif
-    int rc = ::connect (s, res->ai_addr, res->ai_addrlen);
-    freeaddrinfo (res);
-    if (rc != 0)
+    auto s = net::open (SOCK_STREAM);
+    if (s == net::kNone)
+        throw sockErr ("socket");
+    net::setTimeouts (s, timeout);
+    net::setNoDelay (s);
+    if (net::connect (s, (sockaddr*) &addr, sizeof addr) != 0)
     {
         auto e = sockErr ("connect");
-        ::close (s);
+        net::close (s);
         throw e;
     }
     fd = s;
@@ -79,7 +63,7 @@ void DmaSocketTransport::connectNow()
     {
         sendAll (frame (kCmdAuthenticate, std::vector<uint8_t> (password.begin(), password.end())));
         uint8_t ok = 0;
-        if (::recv (fd, &ok, 1, 0) != 1 || ok != 1)
+        if (net::recv (fd, &ok, 1) != 1 || ok != 1)
         {
             close();
             throw TransportError ("DMA service: authentication failed");
@@ -92,7 +76,7 @@ void DmaSocketTransport::sendAll (const std::vector<uint8_t>& b)
     size_t off = 0;
     while (off < b.size())
     {
-        auto n = ::send (fd, b.data() + off, b.size() - off, 0);
+        auto n = net::send (fd, b.data() + off, b.size() - off);
         if (n <= 0)
             throw sockErr ("send");
         off += (size_t) n;
@@ -107,14 +91,16 @@ void DmaSocketTransport::sendCmd (const std::vector<uint8_t>& f)
 
 void DmaSocketTransport::pump (double wait)
 {
-    pollfd p { fd, POLLIN, 0 };
-    int r = ::poll (&p, 1, (int) (wait * 1000.0));
+    net::PollFd p {};
+    p.fd = net::sys (fd);
+    p.events = POLLIN;
+    int r = net::poll (&p, 1, (int) (wait * 1000.0));
     if (r < 0)
         throw sockErr ("poll");
     if (r == 0)
         return;
     uint8_t buf[512];
-    auto n = ::recv (fd, buf, sizeof buf, 0);
+    auto n = net::recv (fd, buf, sizeof buf);
     if (n < 0)
         throw sockErr ("recv");
     if (n == 0)

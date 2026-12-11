@@ -11,15 +11,22 @@ add_library(msid-core STATIC
     src/Toml.cpp
     src/Finder.cpp
     src/RestGet.cpp
-    src/SidDetect.cpp)
+    src/SidDetect.cpp
+    src/Net.cpp)
 add_library(msid::core ALIAS msid-core)
 target_include_directories(msid-core PUBLIC include)
 target_compile_features(msid-core PUBLIC cxx_std_20)
 set_target_properties(msid-core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 find_package(Threads REQUIRED)
 target_link_libraries(msid-core PUBLIC Threads::Threads)
+if(WIN32)
+    target_link_libraries(msid-core PUBLIC ws2_32)   # Winsock (Net.cpp)
+endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(msid-core PRIVATE -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion)
+elseif(MSVC)
+    target_compile_options(msid-core PRIVATE /W4)
+    target_compile_definitions(msid-core PRIVATE _CRT_SECURE_NO_WARNINGS)   # sscanf etc.
 endif()
 
 if(MSID_BUILD_TESTS)

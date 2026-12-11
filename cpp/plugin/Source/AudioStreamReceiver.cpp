@@ -1,13 +1,10 @@
+#include "msid/Net.h"   // first: on Windows winsock2.h must come before anything that brings in windows.h
 #include "AudioStreamReceiver.h"
 
-#include <arpa/inet.h>
-#include <cerrno>
 #include <cmath>
 #include <cstring>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <sys/socket.h>
-#include <unistd.h>
+
+namespace net = msid::net;
 
 namespace {
 double nowMs() { return juce::Time::getMillisecondCounterHiRes(); }
@@ -20,71 +17,55 @@ AudioStreamReceiver::~AudioStreamReceiver() { stop (true); }
 std::string AudioStreamReceiver::localIpFor (const std::string& h)
 {
     // the address the OS would use to reach the C64U (no packet is sent)
-    int s = ::socket (AF_INET, SOCK_DGRAM, 0);
-    sockaddr_in a {};
-    a.sin_family = AF_INET;
-    a.sin_port = htons (80);
     std::string ip = "127.0.0.1";
-    addrinfo hints {}, *res = nullptr;
-    hints.ai_family = AF_INET;
-    if (getaddrinfo (h.c_str(), nullptr, &hints, &res) == 0 && res != nullptr)
+    sockaddr_in a;
+    auto s = net::open (SOCK_DGRAM);
+    if (s != net::kNone && net::resolve (h, 80, a) && net::connect (s, (sockaddr*) &a, sizeof a) == 0)
     {
-        sockaddr_in resolved {};
-        std::memcpy (&resolved, res->ai_addr, sizeof resolved);
-        a.sin_addr = resolved.sin_addr;
-        freeaddrinfo (res);
-        if (::connect (s, (sockaddr*) &a, sizeof a) == 0)
+        sockaddr_in me {};
+        socklen_t len = sizeof me;
+        if (getsockname (net::sys (s), (sockaddr*) &me, &len) == 0)
         {
-            sockaddr_in me {};
-            socklen_t len = sizeof me;
-            if (getsockname (s, (sockaddr*) &me, &len) == 0)
-            {
-                char buf[INET_ADDRSTRLEN] {};
-                inet_ntop (AF_INET, &me.sin_addr, buf, sizeof buf);
-                ip = buf;
-            }
+            char buf[INET_ADDRSTRLEN] {};
+            inet_ntop (AF_INET, &me.sin_addr, buf, sizeof buf);
+            ip = buf;
         }
     }
-    ::close (s);
+    net::close (s);
     return ip;
 }
 
 bool AudioStreamReceiver::http (const std::string& method, const std::string& path, juce::String& error)
 {
-    addrinfo hints {}, *res = nullptr;
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo (host.c_str(), std::to_string (httpPort).c_str(), &hints, &res) != 0 || res == nullptr)
+    sockaddr_in addr;
+    if (! net::resolve (host, httpPort, addr))
     {
         error = "cannot resolve " + juce::String (host);
         return false;
     }
-    int s = ::socket (AF_INET, SOCK_STREAM, 0);
-    timeval tv { 2, 0 };
-    setsockopt (s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    setsockopt (s, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-#ifdef SO_NOSIGPIPE
-    int one = 1;
-    setsockopt (s, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-#endif
-    int rc = ::connect (s, res->ai_addr, res->ai_addrlen);
-    freeaddrinfo (res);
-    if (rc != 0)
+    auto s = net::open (SOCK_STREAM);
+    if (s == net::kNone)
+    {
+        error = "no socket: " + juce::String (net::lastErrorText());
+        return false;
+    }
+    net::setTimeouts (s, 2.0);
+    if (net::connect (s, (sockaddr*) &addr, sizeof addr) != 0)
     {
         error = "C64U not reachable";
-        ::close (s);
+        net::close (s);
         return false;
     }
     std::string req = method + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\n";
     if (! password.empty())
         req += "X-Password: " + password + "\r\n";
     req += "Content-Length: 0\r\nConnection: close\r\n\r\n";
-    ::send (s, req.data(), req.size(), 0);
+    net::send (s, req.data(), req.size());
     std::string resp;
     char buf[1024];
-    for (ssize_t n; (n = ::recv (s, buf, sizeof buf, 0)) > 0;)
+    for (long n; (n = net::recv (s, buf, sizeof buf)) > 0;)
         resp.append (buf, (size_t) n);
-    ::close (s);
+    net::close (s);
     if (resp.size() < 12)
     {
         error = "no reply from the C64U";
@@ -106,28 +87,31 @@ bool AudioStreamReceiver::start (const std::string& h, int port, const std::stri
     httpPort = port;
     password = pw;
 
-    fd = ::socket (AF_INET, SOCK_DGRAM, 0);
-    int big = 1 << 20;
-    setsockopt (fd, SOL_SOCKET, SO_RCVBUF, &big, sizeof big);
-    timeval tv { 0, 200000 };
-    setsockopt (fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    fd = net::open (SOCK_DGRAM);
+    if (fd == net::kNone)
+    {
+        error = "cannot open a UDP socket";
+        return false;
+    }
+    net::setReceiveBuffer (fd, 1 << 20);
+    net::setTimeouts (fd, 0.2);
     sockaddr_in a {};
     a.sin_family = AF_INET;
     a.sin_addr.s_addr = htonl (INADDR_ANY);
     a.sin_port = htons (kPreferredPort);
-    if (::bind (fd, (sockaddr*) &a, sizeof a) != 0)
+    if (::bind (net::sys (fd), (sockaddr*) &a, sizeof a) != 0)
     {
         a.sin_port = 0;   // preferred port busy (another instance / tool): any free port
-        if (::bind (fd, (sockaddr*) &a, sizeof a) != 0)
+        if (::bind (net::sys (fd), (sockaddr*) &a, sizeof a) != 0)
         {
             error = "cannot open a UDP port";
-            ::close (fd);
+            net::close (fd);
             fd = -1;
             return false;
         }
     }
     socklen_t len = sizeof a;
-    getsockname (fd, (sockaddr*) &a, &len);
+    getsockname (net::sys (fd), (sockaddr*) &a, &len);
     boundPort = ntohs (a.sin_port);
 
     packets = 0;
@@ -155,7 +139,7 @@ void AudioStreamReceiver::stop (bool tellC64)
         thread.join();
     if (fd >= 0)
     {
-        ::close (fd);
+        net::close (fd);
         fd = -1;
     }
     if (wasActive && tellC64)
@@ -172,7 +156,7 @@ void AudioStreamReceiver::receiveLoop()
     uint16_t nextSeq = 0;
     while (running)
     {
-        auto n = ::recv (fd, pkt, sizeof pkt, 0);
+        auto n = net::recv (fd, pkt, sizeof pkt);
         if (n < 6 || (n - 2) % 4 != 0)
             continue;   // timeout or malformed
         uint16_t seq = (uint16_t) (pkt[0] | pkt[1] << 8);

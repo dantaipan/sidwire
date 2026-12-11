@@ -37,7 +37,15 @@ struct Release
 bool isNewerVersion (const juce::String& candidate, const juce::String& current);
 
 /// Reads GitHub's answer for the latest release, or nothing if it isn't one.
-std::optional<Release> parseLatestRelease (const juce::var& json);
+/// Which download a release offers this computer.
+enum class Platform { mac, windows };
+#if JUCE_WINDOWS
+inline constexpr Platform thisPlatform = Platform::windows;
+#else
+inline constexpr Platform thisPlatform = Platform::mac;
+#endif
+
+std::optional<Release> parseLatestRelease (const juce::var& json, Platform platform = thisPlatform);
 
 /// Whether to tell the player about a release. Automatic checks leave out a skipped version;
 /// asking for it always shows it.

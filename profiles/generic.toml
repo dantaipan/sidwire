@@ -17,6 +17,7 @@
 #               the plugin picks its ports in its window ("auto" there uses controls below).
 #   notes     : keys, wheels, pedal ("" = the first MIDI input)
 #   controls  : an optional second input for knobs / buttons, e.g. a "DAW" or "Mackie" port
+#   notes_windows, controls_windows : the same ports' names on Windows, where they differ
 #
 # [keys]
 #   channel         : 1-16 = only notes on that channel, 0 = any channel

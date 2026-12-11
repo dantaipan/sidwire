@@ -17,11 +17,34 @@ inline juce::File& supportDirOverride()
     return f;
 }
 
+/// Where SIDwire keeps its files: ~/Library/Application Support on macOS, %APPDATA% on Windows.
 inline juce::File supportDir()
 {
     if (supportDirOverride() != juce::File())
         return supportDirOverride();
-    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Application Support");
+    auto appData = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory);
+   #if JUCE_MAC
+    return appData.getChildFile ("Application Support");
+   #else
+    return appData;
+   #endif
+}
+
+/// SIDwire's own files (settings, theme, update check): Application Support itself on macOS, as
+/// before, and a SIDwire folder in %APPDATA% on Windows.
+inline juce::String filesFolderName()
+{
+   #if JUCE_MAC
+    return {};
+   #else
+    return "SIDwire";
+   #endif
+}
+
+inline juce::File filesDir()
+{
+    auto folder = filesFolderName();
+    return folder.isEmpty() ? supportDir() : supportDir().getChildFile (folder);
 }
 
 /// Copies Application Support/<oldName + suffix> to <newName + suffix> once: only when the new one

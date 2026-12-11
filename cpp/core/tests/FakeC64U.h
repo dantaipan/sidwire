@@ -2,19 +2,19 @@
 // device (Connection: close on every reply) and keeps the written memory. GET readmem returns it.
 #pragma once
 
+#include "msid/Net.h"
+
 #include <algorithm>
-#include <arpa/inet.h>
 #include <atomic>
 #include <map>
 #include <mutex>
-#include <netinet/in.h>
 #include <string>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 #include <vector>
 
 namespace msid::test {
+
+namespace net = msid::net;
 
 class FakeC64U
 {
@@ -22,18 +22,7 @@ public:
     explicit FakeC64U (int failFirstN = 0, int statusCode = 200, std::string replyBody = "{ \"errors\" : [  ] }")
         : failFirst (failFirstN), status (statusCode), body (std::move (replyBody))
     {
-        fd = ::socket (AF_INET, SOCK_STREAM, 0);
-        int one = 1;
-        setsockopt (fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-        sockaddr_in a {};
-        a.sin_family = AF_INET;
-        a.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
-        a.sin_port = 0;
-        ::bind (fd, (sockaddr*) &a, sizeof a);
-        socklen_t len = sizeof a;
-        getsockname (fd, (sockaddr*) &a, &len);
-        port = ntohs (a.sin_port);
-        ::listen (fd, 8);
+        fd = net::listenLoopback (8, port);
         mem[0x0314] = 0x31;   // KERNAL IRQ vector $EA31: idle at BASIC
         mem[0x0315] = 0xEA;
         th = std::thread ([this] { serve(); });
@@ -41,13 +30,13 @@ public:
     ~FakeC64U()
     {
         stop = true;
-        ::shutdown (fd, SHUT_RDWR);
-        ::close (fd);
+        net::shutdown (fd);
+        net::close (fd);
         th.join();
         {
             std::lock_guard g (connMutex);
-            for (int c : clientFds)
-                ::shutdown (c, SHUT_RDWR);   // e.g. a pre-opened socket nobody used
+            for (auto c : clientFds)
+                net::shutdown (c);   // e.g. a pre-opened socket nobody used
         }
         for (auto& t : clients)
             t.join();
@@ -80,8 +69,8 @@ private:
         // block other clients
         while (! stop)
         {
-            int c = ::accept (fd, nullptr, nullptr);
-            if (c < 0)
+            auto c = net::accept (fd);
+            if (c == net::kNone)
                 return;
             std::lock_guard g (connMutex);
             clientFds.push_back (c);
@@ -89,14 +78,14 @@ private:
         }
     }
 
-    void handle (int c)
+    void handle (net::Socket c)
     {
         {
             std::string buf;
             char tmp[4096];
             while (buf.find ("\r\n\r\n") == std::string::npos)
             {
-                auto n = ::recv (c, tmp, sizeof tmp, 0);
+                auto n = net::recv (c, tmp, sizeof tmp);
                 if (n <= 0)
                     break;
                 buf.append (tmp, (size_t) n);
@@ -112,7 +101,7 @@ private:
             {
                 --refuseAudioStarts;
                 std::string r = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-                ::send (c, r.data(), r.size(), 0);
+                net::send (c, r.data(), r.size());
                 closeClient (c);
                 return;
             }
@@ -153,26 +142,26 @@ private:
             auto resp = "HTTP/1.1 " + std::to_string (code) + " X\r\nConnection: close\r\n"
                         "Content-Type: application/json\r\nContent-Length: " + std::to_string (reply.size())
                         + "\r\n\r\n" + reply;
-            ::send (c, resp.data(), resp.size(), 0);
+            net::send (c, resp.data(), resp.size());
             closeClient (c);
         }
     }
 
-    void closeClient (int c)
+    void closeClient (net::Socket c)
     {
         std::lock_guard g (connMutex);
         clientFds.erase (std::remove (clientFds.begin(), clientFds.end(), c), clientFds.end());
-        ::close (c);
+        net::close (c);
     }
 
-    int fd = -1;
+    net::Socket fd = net::kNone;
     std::atomic<int> failFirst;
     int status;
     std::string body;
     std::atomic<bool> stop { false };
     std::thread th;
     std::mutex connMutex;
-    std::vector<int> clientFds;
+    std::vector<net::Socket> clientFds;
     std::vector<std::thread> clients;
 };
 

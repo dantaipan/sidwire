@@ -285,6 +285,9 @@ TEST_CASE ("editor lists MIDI inputs, including ones that appear after it opened
     };
     for (auto& d : juce::MidiInput::getAvailableDevices())   // everything present now is listed
         CHECK (lists (d.name));
+   #if JUCE_WINDOWS
+    SKIP ("Windows has no virtual MIDI ports to test with");
+   #endif
     auto port = juce::MidiOutput::createNewDevice ("MSID Editor Port Test");   // a new MIDI source
     REQUIRE (port != nullptr);
     CHECK (waitFor ([&] { return lists ("MSID Editor Port Test"); }, 4000));
@@ -295,11 +298,9 @@ struct FakeAudioStream
 {
     explicit FakeAudioStream (int udpPort)
         : sender ([this, udpPort] {
-              int sock = ::socket (AF_INET, SOCK_DGRAM, 0);
+              auto sock = msid::net::open (SOCK_DGRAM);
               sockaddr_in to {};
-              to.sin_family = AF_INET;
-              to.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
-              to.sin_port = htons ((uint16_t) udpPort);
+              msid::net::resolve ("127.0.0.1", udpPort, to);
               uint16_t seq = 0;
               long long frame = 0;
               auto t0 = std::chrono::steady_clock::now();
@@ -309,13 +310,13 @@ struct FakeAudioStream
                   pkt[0] = (uint8_t) (seq & 0xFF); pkt[1] = (uint8_t) (seq >> 8); ++seq;
                   for (int i = 0; i < 192; ++i, ++frame)
                   {
-                      auto v = (int16_t) (16000 * std::sin (2 * M_PI * 1000.0 * (double) frame / 47983.0));
+                      auto v = (int16_t) (16000 * std::sin (2 * juce::MathConstants<double>::pi * 1000.0 * (double) frame / 47983.0));
                       for (int c = 0; c < 2; ++c) { pkt[2 + i * 4 + c * 2] = (uint8_t) (v & 0xFF); pkt[3 + i * 4 + c * 2] = (uint8_t) ((uint16_t) v >> 8); }
                   }
-                  ::sendto (sock, pkt, sizeof pkt, 0, (sockaddr*) &to, sizeof to);
+                  msid::net::sendTo (sock, pkt, sizeof pkt, to);
                   std::this_thread::sleep_until (t0 + std::chrono::microseconds ((long long) ((double) frame * 1e6 / 47983.0)));
               }
-              ::close (sock);
+              msid::net::close (sock);
           })
     {
     }
@@ -703,6 +704,15 @@ TEST_CASE ("local network: the macOS check answers, and allows this Mac itself",
     CHECK (localnet::headline().startsWith ("macOS is blocking "));
 }
 
+// Not run by default: the MIDI inputs as JUCE names them (for profiles' port names).
+//   sidbridge-tests "[.ports]"
+TEST_CASE ("MIDI inputs as JUCE names them", "[.ports]")
+{
+    for (auto& d : juce::MidiInput::getAvailableDevices())
+        std::printf ("MIDI input: \"%s\"  (%s)\n", d.name.toRawUTF8(), d.identifier.toRawUTF8());
+    SUCCEED();
+}
+
 TEST_CASE ("editor snapshot", "[.snapshot]")
 {
     Rig r ("poly", "oxygen-49-mkv");
@@ -782,7 +792,8 @@ TEST_CASE ("profiles: built-ins, the user's own files, overrides and invalid fil
     auto ids = [] {
         juce::StringArray out;
         for (auto& e : Profiles::list())
-            out.add (e.id + "=" + e.origin.fromLastOccurrenceOf ("/", false, false) + (e.error.isEmpty() ? "" : "!"));
+            out.add (e.id + "=" + e.origin.fromLastOccurrenceOf (juce::File::getSeparatorString(), false, false)
+                     + (e.error.isEmpty() ? "" : "!"));
         return out;
     };
     auto l = ids();
@@ -839,6 +850,9 @@ TEST_CASE ("profiles: a broken profile falls back to generic and says why", "[pl
 TEST_CASE ("profiles: the controls port comes from the profile when set to auto", "[plugin]")
 {
     UserProfiles up;
+   #if JUCE_WINDOWS
+    SKIP ("Windows has no virtual MIDI ports to test with");
+   #endif
     auto out = juce::MidiOutput::createNewDevice ("MSID Auto Controls");
     REQUIRE (out != nullptr);
     pump (300);
@@ -1041,6 +1055,9 @@ TEST_CASE ("header: Silence stops notes", "[plugin]")
 TEST_CASE ("standalone: an empty notes port opens the profile's notes port by itself", "[plugin]")
 {
     UserProfiles up;
+   #if JUCE_WINDOWS
+    SKIP ("Windows has no virtual MIDI ports to test with");
+   #endif
     auto keys = juce::MidiOutput::createNewDevice ("MSID Standalone Keys");
     REQUIRE (keys != nullptr);
     pump (300);
@@ -1091,6 +1108,7 @@ const char* const kLatestReleaseJson = R"({
   "draft": false,
   "prerelease": false,
   "assets": [
+    { "name": "SIDwire-0.2.0-Setup.exe", "browser_download_url": "https://example.com/SIDwire-0.2.0-Setup.exe" },
     { "name": "SIDwire-0.2.0.zip", "browser_download_url": "https://example.com/SIDwire-0.2.0.zip" },
     { "name": "SIDwire-0.2.0.dmg", "browser_download_url": "https://example.com/SIDwire-0.2.0.dmg" }
   ],
@@ -1109,12 +1127,14 @@ TEST_CASE ("updates: versions compare by number, not as text", "[updates]")
     CHECK_FALSE (isNewerVersion ("v0.8.1", "0.9.0"));
 }
 
-TEST_CASE ("updates: GitHub's answer gives the version, notes and download (disk image before zip)", "[updates]")
+TEST_CASE ("updates: GitHub's answer gives the version, notes and download for this computer", "[updates]")
 {
-    auto release = updates::parseLatestRelease (juce::JSON::parse (kLatestReleaseJson));
+    auto release = updates::parseLatestRelease (juce::JSON::parse (kLatestReleaseJson), updates::Platform::mac);
     REQUIRE (release.has_value());
     CHECK (release->version == "v0.2.0");
-    CHECK (release->downloadUrl == "https://example.com/SIDwire-0.2.0.dmg");
+    CHECK (release->downloadUrl == "https://example.com/SIDwire-0.2.0.dmg");   // the disk image before the zip, never the installer
+    CHECK (updates::parseLatestRelease (juce::JSON::parse (kLatestReleaseJson), updates::Platform::windows)->downloadUrl
+           == "https://example.com/SIDwire-0.2.0-Setup.exe");
     auto json = juce::JSON::parse (kLatestReleaseJson);
     json.getDynamicObject()->setProperty ("assets", juce::Array<juce::var>());
     CHECK (updates::parseLatestRelease (json)->downloadUrl == release->pageUrl);

@@ -21,6 +21,8 @@ TEST_CASE ("profile: the Oxygen profile", "[profile]")
     CHECK (o.name == "M-Audio Oxygen 49 MKV (DAW mode)");
     CHECK (o.notesPort == "Oxygen 49 MKV USB MIDI");
     CHECK (o.controlsPort == "Oxygen 49 MKV Mackie/HUI");
+    CHECK (o.notesPortWindows == "Oxygen 49 MKV");
+    CHECK (o.controlsPortWindows == "MIDIIN2 (Oxygen 49 MKV)");
     CHECK (o.ignoreChannels == std::vector<int> { 10 });
     int knobs = 0;
     for (auto& c : o.controls)
@@ -110,6 +112,27 @@ TEST_CASE ("profile: written TOML reads back to the same profile", "[profile]")
         CHECK (text.rfind ("# Written by a test\n# second line\n", 0) == 0);
         CHECK (parseProfile (text, "roundtrip") == p);
     }
+}
+
+TEST_CASE ("profile: port names can differ on Windows", "[profile]")
+{
+    auto p = parseProfile ("name = \"x\"\n[ports]\nnotes = \"Mac Keys\"\ncontrols = \"Mac DAW\"\n"
+                           "notes_windows = \"Win Keys\"\ncontrols_windows = \"MIDIIN2 (Win Keys)\"\n", "win");
+    CHECK (p.notesPortWindows == "Win Keys");
+    CHECK (p.controlsPortWindows == "MIDIIN2 (Win Keys)");
+   #ifdef _WIN32
+    CHECK (p.notesPortHere() == "Win Keys");
+    CHECK (p.controlsPortHere() == "MIDIIN2 (Win Keys)");
+   #else
+    CHECK (p.notesPortHere() == "Mac Keys");
+    CHECK (p.controlsPortHere() == "Mac DAW");
+   #endif
+    CHECK (parseProfile (profileToToml (p, "x"), "roundtrip") == p);
+    // without them, every system uses the plain names
+    auto plain = parseProfile ("name = \"x\"\n[ports]\nnotes = \"Keys\"\n", "plain");
+    CHECK (plain.notesPortHere() == "Keys");
+    CHECK (profileToToml (plain, "x").find ("_windows") == std::string::npos);
+    CHECK_THROWS_WITH (parseProfile ("name = \"x\"\n[ports]\nnotes_linux = \"K\"\n", "bad"), ContainsSubstring ("notes_linux"));
 }
 
 TEST_CASE ("profile: short trigger labels", "[profile]")

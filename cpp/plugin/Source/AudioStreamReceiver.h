@@ -15,6 +15,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 
 #include <atomic>
+#include <cstdint>
 #include <string>
 #include <thread>
 #include <vector>
@@ -64,7 +65,7 @@ private:
     std::vector<float> ring = std::vector<float> (kRingFrames * 2);
     std::atomic<uint64_t> writePos { 0 }, readPos { 0 };
 
-    int fd = -1;
+    std::intptr_t fd = -1;   // a msid::net::Socket
     int boundPort = 0;
     std::thread thread;
     std::atomic<bool> running { false }, active { false };

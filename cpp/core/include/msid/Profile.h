@@ -47,6 +47,7 @@ struct Profile
     std::string name;
     std::string description;
     std::string notesPort, controlsPort;   // MIDI input names (substring); bridge.py / "auto" in the plugin
+    std::string notesPortWindows, controlsPortWindows;   // the same ports' names on Windows, if they differ
     int channel = 0;                       // keys: 1-16, 0 = any
     double bendRange = 2.0;
     std::vector<int> ignoreChannels;       // notes on these channels never play the SID
@@ -54,8 +55,27 @@ struct Profile
     bool operator== (const Profile& o) const
     {
         return name == o.name && description == o.description && notesPort == o.notesPort && controlsPort == o.controlsPort
+            && notesPortWindows == o.notesPortWindows && controlsPortWindows == o.controlsPortWindows
             && channel == o.channel && ! (bendRange < o.bendRange) && ! (o.bendRange < bendRange)
             && ignoreChannels == o.ignoreChannels && controls == o.controls;
+    }
+
+    /// The port names for the system this runs on.
+    const std::string& notesPortHere() const
+    {
+       #ifdef _WIN32
+        if (! notesPortWindows.empty())
+            return notesPortWindows;
+       #endif
+        return notesPort;
+    }
+    const std::string& controlsPortHere() const
+    {
+       #ifdef _WIN32
+        if (! controlsPortWindows.empty())
+            return controlsPortWindows;
+       #endif
+        return controlsPort;
     }
 };
 

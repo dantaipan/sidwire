@@ -1,0 +1,82 @@
+# SIDwire on Windows: build and test every push; on a v* tag, make the installer and attach it
+# to the GitHub release (which the macOS release script creates with the disk image).
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # attach the installer to the release
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Configure
+        working-directory: cpp
+        run: cmake --preset win-release
+      - name: Build
+        working-directory: cpp
+        run: cmake --build --preset win-release --parallel
+      - name: Test
+        working-directory: cpp
+        run: ctest --preset win-release --timeout 300
+
+  release:
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build the installer
+        shell: pwsh
+        run: tools\make_release_windows.ps1
+      - name: Attach it to the release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $setup = Get-ChildItem dist\SIDwire-*-Setup.exe | Select-Object -First 1
+          $sha = (Get-FileHash -Algorithm SHA256 $setup.FullName).Hash.ToLower()
+          # the macOS release script makes the release; wait for it (up to 30 minutes)
+          for ($i = 0; $i -lt 60; $i++) {
+            gh release view $tag --repo $env:GITHUB_REPOSITORY --json tagName 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds 30
+          }
+          gh release upload $tag $setup.FullName --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE) { throw "upload failed" }
+          $body = gh release view $tag --repo $env:GITHUB_REPOSITORY --json body --jq .body
+          $line = "SHA-256 of the Windows installer: ``$sha``"
+          if (-not ($body -match [regex]::Escape($sha))) {
+            $notes = Join-Path $env:RUNNER_TEMP "notes.md"
+            Set-Content -Path $notes -Value (($body -join "`n").TrimEnd() + "`n`n" + $line + "`n") -Encoding utf8NoBOM
+            gh release edit $tag --repo $env:GITHUB_REPOSITORY --notes-file $notes
+          }
+          Write-Host "Attached $($setup.Name) ($sha)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SIDwire-windows-installer
+          path: dist/SIDwire-*-Setup.exe
+          if-no-files-found: ignore

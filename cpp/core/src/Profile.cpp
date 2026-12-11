@@ -182,9 +182,12 @@ Profile parseProfile (const std::string& text, const std::string& source)
     if (d.tables.count ("ports"))
     {
         auto& t = d.tables.at ("ports");
-        allowKeys (t, { "notes", "controls" }, source + " [ports]");
+        allowKeys (t, { "notes", "controls", "notes_windows", "controls_windows" }, source + " [ports]");
         if (t.count ("notes")) p.notesPort = needStr (t.at ("notes"), source + " [ports] notes");
         if (t.count ("controls")) p.controlsPort = needStr (t.at ("controls"), source + " [ports] controls");
+        if (t.count ("notes_windows")) p.notesPortWindows = needStr (t.at ("notes_windows"), source + " [ports] notes_windows");
+        if (t.count ("controls_windows"))
+            p.controlsPortWindows = needStr (t.at ("controls_windows"), source + " [ports] controls_windows");
     }
     if (d.tables.count ("keys"))
     {
@@ -266,6 +269,10 @@ std::string profileToToml (const Profile& p, const std::string& headerComment)
     if (! p.description.empty())
         out += "description = " + quote (p.description) + "\n";
     out += "\n[ports]\nnotes = " + quote (p.notesPort) + "\ncontrols = " + quote (p.controlsPort) + "\n";
+    if (! p.notesPortWindows.empty())
+        out += "notes_windows = " + quote (p.notesPortWindows) + "\n";
+    if (! p.controlsPortWindows.empty())
+        out += "controls_windows = " + quote (p.controlsPortWindows) + "\n";
     out += "\n[keys]\nchannel = " + std::to_string (p.channel) + "\nbend_range = " + number (p.bendRange) + "\nignore_channels = [";
     for (size_t i = 0; i < p.ignoreChannels.size(); ++i)
         out += (i ? ", " : "") + std::to_string (p.ignoreChannels[i]);

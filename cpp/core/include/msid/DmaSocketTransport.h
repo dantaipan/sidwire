@@ -16,6 +16,7 @@
 #include "msid/Flusher.h"
 
 #include <chrono>
+#include <cstdint>
 #include <deque>
 #include <string>
 
@@ -59,7 +60,7 @@ private:
     double timeout;
     int retries, maxInFlight;
     double keepalive;
-    int fd = -1;
+    std::intptr_t fd = -1;   // a net::Socket
     std::vector<uint8_t> rx;
     std::deque<Clock::time_point> acks;   // send time of each unanswered IDENTIFY
     bool unacked = false;                 // writes sent since the last IDENTIFY

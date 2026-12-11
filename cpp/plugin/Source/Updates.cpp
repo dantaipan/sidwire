@@ -76,7 +76,7 @@ bool isNewerVersion (const juce::String& candidate, const juce::String& current)
     return false;
 }
 
-std::optional<Release> parseLatestRelease (const juce::var& json)
+std::optional<Release> parseLatestRelease (const juce::var& json, Platform platform)
 {
     if (! json.isObject())
         return std::nullopt;
@@ -90,8 +90,9 @@ std::optional<Release> parseLatestRelease (const juce::var& json)
         return std::nullopt;
     if (const auto* assets = json["assets"].getArray())
     {
-        // a disk image if there is one, else a zip, else the release page
-        for (auto* ext : { ".dmg", ".zip" })
+        // macOS: a disk image if there is one, else a zip; Windows: the installer; else the release page
+        auto endings = platform == Platform::windows ? juce::StringArray { "-Setup.exe" } : juce::StringArray { ".dmg", ".zip" };
+        for (auto& ext : endings)
         {
             for (const auto& asset : *assets)
                 if (asset["name"].toString().endsWithIgnoreCase (ext))
@@ -227,7 +228,7 @@ UpdateChecker::UpdateChecker()
     o.applicationName = "SIDwire";
     o.filenameSuffix = ".updates";
     o.osxLibrarySubFolder = "Application Support";
-    o.folderName = "";
+    o.folderName = migration::filesFolderName();
     if (prefsFileOverride == juce::File())
         migration::migrate ("SIDwire", ".updates");   // from SID Bridge 0.1.x
     prefs = prefsFileOverride != juce::File() ? std::make_unique<juce::PropertiesFile> (prefsFileOverride, o)

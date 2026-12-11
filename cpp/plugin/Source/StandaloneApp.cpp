@@ -85,7 +85,7 @@ public:
         options.applicationName = juce::CharPointer_UTF8 (JucePlugin_Name);
         options.filenameSuffix = ".settings";
         options.osxLibrarySubFolder = "Application Support";
-        options.folderName = "";
+        options.folderName = migration::filesFolderName();
         properties.setStorageParameters (options);
     }
 

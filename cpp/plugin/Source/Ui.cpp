@@ -64,7 +64,7 @@ juce::File& themeFileOverride()
 juce::File themeFile()
 {
     return themeFileOverride() != juce::File() ? themeFileOverride()
-                                               : migration::supportDir().getChildFile ("SIDwire.theme");
+                                               : migration::filesDir().getChildFile ("SIDwire.theme");
 }
 
 void loadSavedTheme()

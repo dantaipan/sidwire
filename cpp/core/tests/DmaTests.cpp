@@ -1,23 +1,23 @@
 #include "msid/DmaSocketTransport.h"
 
+#include "msid/Net.h"
+
 #include <catch2/catch_test_macros.hpp>
 
-#include <arpa/inet.h>
 #include <atomic>
 #include <chrono>
 #include <mutex>
-#include <netinet/in.h>
-#include <sys/socket.h>
 #include <thread>
-#include <unistd.h>
 
 using namespace msid;
+namespace net = msid::net;
 
 namespace {
 /// Speaks socket_dma.cc's framing; DMAWRITE stores into mem, IDENTIFY replies.
 struct FakeDma
 {
-    int fd = -1, port = 0;
+    net::Socket fd = net::kNone;
+    int port = 0;
     std::thread th;
     std::mutex m;
     std::vector<uint8_t> mem = std::vector<uint8_t> (65536);
@@ -27,32 +27,21 @@ struct FakeDma
 
     explicit FakeDma (double idleCloseS = 0, double delayS = 0) : idleClose (idleCloseS), delay (delayS)
     {
-        fd = ::socket (AF_INET, SOCK_STREAM, 0);
-        int one = 1;
-        setsockopt (fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-        sockaddr_in a {};
-        a.sin_family = AF_INET;
-        a.sin_addr.s_addr = htonl (INADDR_LOOPBACK);
-        ::bind (fd, (sockaddr*) &a, sizeof a);
-        socklen_t len = sizeof a;
-        getsockname (fd, (sockaddr*) &a, &len);
-        port = ntohs (a.sin_port);
-        ::listen (fd, 4);
+        fd = net::listenLoopback (4, port);
         th = std::thread ([this] {
             for (;;)
             {
-                int c = ::accept (fd, nullptr, nullptr);
-                if (c < 0)
+                auto c = net::accept (fd);
+                if (c == net::kNone)
                     return;
                 ++connections;
                 if (idleClose > 0)
                 {
-                    timeval tv { 0, (suseconds_t) (idleClose * 1e6) };
-                    setsockopt (c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+                    net::setTimeouts (c, idleClose);
                 }
                 auto readN = [c] (uint8_t* b, size_t n) {
                     size_t got = 0;
-                    while (got < n) { auto r = ::recv (c, b + got, n - got, 0); if (r <= 0) return false; got += (size_t) r; }
+                    while (got < n) { auto r = net::recv (c, b + got, n - got); if (r <= 0) return false; got += (size_t) r; }
                     return true;
                 };
                 uint8_t h[4];
@@ -64,13 +53,13 @@ struct FakeDma
                     if (delay > 0) std::this_thread::sleep_for (std::chrono::duration<double> (delay));
                     if (frozen) continue;
                     if (cmd == 0xFF06) { std::lock_guard g (m); int a = p[0] | p[1] << 8; for (int i = 2; i < n; ++i) mem[(size_t) (a + i - 2)] = p[(size_t) i]; }
-                    else if (cmd == 0xFF0E) { const char* t = "C64U-FAKE"; uint8_t l = 9; ::send (c, &l, 1, 0); ::send (c, t, 9, 0); }
+                    else if (cmd == 0xFF0E) { const char* t = "C64U-FAKE"; uint8_t l = 9; net::send (c, &l, 1); net::send (c, t, 9); }
                 }
-                ::close (c);
+                net::close (c);
             }
         });
     }
-    ~FakeDma() { ::shutdown (fd, SHUT_RDWR); ::close (fd); th.join(); }
+    ~FakeDma() { net::shutdown (fd); net::close (fd); th.join(); }
 };
 } // namespace
 

@@ -62,6 +62,8 @@ class Profile:
     description: str = ""
     notes_port: str = ""
     controls_port: str = ""
+    notes_port_windows: str = ""         # the same ports' names on Windows, if they differ
+    controls_port_windows: str = ""
     channel: int = 0                     # keys: 1-16, 0 = any
     bend_range: float = 2.0
     ignore_channels: tuple[int, ...] = ()
@@ -142,7 +144,7 @@ def parse_profile(text: str, source: str = "profile") -> Profile:
         raise ProfileError(f"{source}: needs a name = \"...\"")
     ports = d.get("ports", {})
     keys = d.get("keys", {})
-    _keys(ports, {"notes", "controls"}, f"{source} [ports]")
+    _keys(ports, {"notes", "controls", "notes_windows", "controls_windows"}, f"{source} [ports]")
     _keys(keys, {"channel", "bend_range", "ignore_channels"}, f"{source} [keys]")
     bend = keys.get("bend_range", 2)
     if isinstance(bend, bool) or not isinstance(bend, (int, float)) or not 0 < bend <= 48:
@@ -158,6 +160,8 @@ def parse_profile(text: str, source: str = "profile") -> Profile:
         description=_str(d.get("description", ""), f"{source}: description"),
         notes_port=_str(ports.get("notes", ""), f"{source} [ports] notes"),
         controls_port=_str(ports.get("controls", ""), f"{source} [ports] controls"),
+        notes_port_windows=_str(ports.get("notes_windows", ""), f"{source} [ports] notes_windows"),
+        controls_port_windows=_str(ports.get("controls_windows", ""), f"{source} [ports] controls_windows"),
         channel=_int(keys.get("channel", 0), f"{source} [keys] channel", 0, 16),
         bend_range=float(bend),
         ignore_channels=tuple(_int(c, f"{source} [keys] ignore_channels", 1, 16) for c in ignore),

@@ -11,6 +11,8 @@ description = "Keys, wheels and pedal on USB MIDI; knobs and fader 1 on the Mack
 [ports]
 notes = "Oxygen 49 MKV USB MIDI"
 controls = "Oxygen 49 MKV Mackie/HUI"
+notes_windows = "Oxygen 49 MKV"                 # Windows names the same two ports like this
+controls_windows = "MIDIIN2 (Oxygen 49 MKV)"
 
 [keys]
 channel = 0

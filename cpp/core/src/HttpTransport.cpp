@@ -1,113 +1,71 @@
 #include "msid/HttpTransport.h"
 
+#include "msid/Net.h"
+
 #include <algorithm>
-#include <arpa/inet.h>
-#include <cerrno>
 #include <cstdio>
 #include <cstring>
-#include <fcntl.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <sys/select.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 namespace msid {
 
 namespace {
+
+using net::Socket;
 
 struct SocketError : std::runtime_error
 {
     using std::runtime_error::runtime_error;
 };
 
-timeval toTimeval (double s)
-{
-    timeval tv;
-    tv.tv_sec = (time_t) s;
-    tv.tv_usec = (suseconds_t) ((s - (double) tv.tv_sec) * 1e6);
-    return tv;
-}
-
 sockaddr_in resolve (const std::string& host, int port)
 {
-    sockaddr_in a {};
-    a.sin_family = AF_INET;
-    a.sin_port = htons ((uint16_t) port);
-    if (inet_pton (AF_INET, host.c_str(), &a.sin_addr) == 1)
-        return a;
-    addrinfo hints {}, *res = nullptr;
-    hints.ai_family = AF_INET;
-    hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo (host.c_str(), nullptr, &hints, &res) != 0 || res == nullptr)
+    sockaddr_in a;
+    if (! net::resolve (host, port, a))
         throw SocketError ("cannot resolve " + host);
-    a.sin_addr = ((sockaddr_in*) res->ai_addr)->sin_addr;
-    freeaddrinfo (res);
     return a;
 }
 
-int newSocket()
+Socket newSocket()
 {
-    int fd = ::socket (AF_INET, SOCK_STREAM, 0);
-    if (fd < 0)
-        throw SocketError (std::string ("socket: ") + std::strerror (errno));
-    int one = 1;
-    setsockopt (fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-#ifdef SO_NOSIGPIPE
-    setsockopt (fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
-#endif
+    auto fd = net::open (SOCK_STREAM);
+    if (fd == net::kNone)
+        throw SocketError ("socket: " + net::lastErrorText());
+    net::setNoDelay (fd);
     return fd;
 }
 
-void setBlocking (int fd, bool blocking)
+bool waitFd (Socket fd, bool forWrite, double seconds)
 {
-    int fl = fcntl (fd, F_GETFL, 0);
-    fcntl (fd, F_SETFL, blocking ? (fl & ~O_NONBLOCK) : (fl | O_NONBLOCK));
+    net::PollFd p {};
+    p.fd = net::sys (fd);
+    p.events = forWrite ? POLLOUT : POLLIN;
+    return net::poll (&p, 1, (int) (std::max (0.0, seconds) * 1000.0)) > 0;
 }
 
-void setTimeouts (int fd, double s)
-{
-    auto tv = toTimeval (s);
-    setsockopt (fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    setsockopt (fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-}
-
-bool waitFd (int fd, bool forWrite, double seconds)
-{
-    fd_set set;
-    FD_ZERO (&set);
-    FD_SET (fd, &set);
-    auto tv = toTimeval (std::max (0.0, seconds));
-    int r = forWrite ? select (fd + 1, nullptr, &set, nullptr, &tv)
-                     : select (fd + 1, &set, nullptr, nullptr, &tv);
-    return r > 0;
-}
-
-void sendAll (int fd, const std::string& s)
+void sendAll (Socket fd, const std::string& s)
 {
     size_t off = 0;
     while (off < s.size())
     {
-        auto n = ::send (fd, s.data() + off, s.size() - off, 0);
+        auto n = net::send (fd, s.data() + off, s.size() - off);
         if (n <= 0)
-            throw SocketError (std::string ("send: ") + std::strerror (errno));
+            throw SocketError ("send: " + net::lastErrorText());
         off += (size_t) n;
     }
 }
 
 /// Returns (status, body). Throws SocketError on EOF / timeout.
-std::pair<int, std::string> readResponse (int fd)
+std::pair<int, std::string> readResponse (Socket fd)
 {
     std::string buf;
     char tmp[4096];
     size_t headEnd;
     while ((headEnd = buf.find ("\r\n\r\n")) == std::string::npos)
     {
-        auto n = ::recv (fd, tmp, sizeof tmp, 0);
+        auto n = net::recv (fd, tmp, sizeof tmp);
         if (n <= 0)
             throw SocketError (n == 0 ? "connection closed before response headers"
-                                      : std::string ("recv: ") + std::strerror (errno));
+                                      : "recv: " + net::lastErrorText());
         buf.append (tmp, (size_t) n);
     }
     std::string head = buf.substr (0, headEnd), body = buf.substr (headEnd + 4);
@@ -121,7 +79,7 @@ std::pair<int, std::string> readResponse (int fd)
         length = std::strtol (lower.c_str() + p + 17, nullptr, 10);
     while (length < 0 || (long) body.size() < length)
     {
-        auto n = ::recv (fd, tmp, sizeof tmp, 0);
+        auto n = net::recv (fd, tmp, sizeof tmp);
         if (n <= 0)
             break;
         body.append (tmp, (size_t) n);
@@ -161,7 +119,7 @@ void HttpTransport::dropSpare()
 {
     if (spareFd >= 0)
     {
-        ::close (spareFd);
+        net::close (spareFd);
         spareFd = -1;
     }
 }
@@ -171,63 +129,63 @@ void HttpTransport::startConnect()
     dropSpare();
     sockaddr_in addr;
     try { addr = resolve (host, o.port); } catch (...) { return; }
-    int fd;
+    Socket fd;
     try { fd = newSocket(); } catch (...) { return; }
-    setBlocking (fd, false);
-    int rc = ::connect (fd, (sockaddr*) &addr, sizeof addr);
-    if (rc != 0 && errno != EINPROGRESS)
+    net::setNonBlocking (fd, true);
+    if (net::connect (fd, (sockaddr*) &addr, sizeof addr) != 0 && ! net::connectPending (net::lastError()))
     {
-        ::close (fd);
+        net::close (fd);
         return;
     }
     spareFd = fd;
     spareTime = std::chrono::steady_clock::now();
 }
 
-int HttpTransport::connectBlocking()
+std::intptr_t HttpTransport::connectBlocking()
 {
     auto addr = resolve (host, o.port);
-    int fd = newSocket();
-    setBlocking (fd, false);
-    int rc = ::connect (fd, (sockaddr*) &addr, sizeof addr);
-    if (rc != 0 && errno != EINPROGRESS)
+    auto fd = newSocket();
+    net::setNonBlocking (fd, true);
+    if (net::connect (fd, (sockaddr*) &addr, sizeof addr) != 0)
     {
-        ::close (fd);
-        throw SocketError (std::string ("connect: ") + std::strerror (errno));
+        auto e = net::lastError();
+        if (! net::connectPending (e))
+        {
+            net::close (fd);
+            throw SocketError ("connect: " + net::errorText (e));
+        }
     }
-    int err = 0;
-    socklen_t len = sizeof err;
-    if (! waitFd (fd, true, o.connectTimeout) || getsockopt (fd, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0)
+    bool ready = waitFd (fd, true, o.connectTimeout);
+    int err = ready ? net::pendingError (fd) : 0;
+    if (! ready || err != 0)
     {
-        ::close (fd);
-        throw SocketError (err ? std::string ("connect: ") + std::strerror (err) : "connect timed out");
+        net::close (fd);
+        throw SocketError (err ? "connect: " + net::errorText (err) : std::string ("connect timed out"));
     }
-    setBlocking (fd, true);
-    setTimeouts (fd, o.timeout);
+    net::setNonBlocking (fd, false);
+    net::setTimeouts (fd, o.timeout);
     return fd;
 }
 
-int HttpTransport::takeSocket()
+std::intptr_t HttpTransport::takeSocket()
 {
     if (spareFd >= 0)
     {
-        int fd = std::exchange (spareFd, -1);
+        auto fd = std::exchange (spareFd, (std::intptr_t) -1);
         double age = std::chrono::duration<double> (std::chrono::steady_clock::now() - spareTime).count();
         if (age <= o.maxIdle)
         {
-            int err = 0;
-            socklen_t len = sizeof err;
             if (waitFd (fd, true, std::max (0.0, o.connectTimeout - age))
-                && getsockopt (fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0
+                && net::pendingError (fd) == 0
                 && ! waitFd (fd, false, 0.0))   // readable now would mean the server closed it
             {
-                setBlocking (fd, true);
-                setTimeouts (fd, o.timeout);
+                net::setNonBlocking (fd, false);
+                net::setTimeouts (fd, o.timeout);
                 ++spareHits;
                 return fd;
             }
         }
-        ::close (fd);
+        net::close (fd);
         ++spareMisses;
     }
     return connectBlocking();
@@ -249,7 +207,7 @@ void HttpTransport::request (uint16_t address, const uint8_t* data, size_t len)
                     + " HTTP/1.1\r\nHost: " + host + "\r\n"
                     + (o.password.empty() ? "" : "X-Password: " + o.password + "\r\n")
                     + "Content-Length: 0\r\n\r\n";
-    int fd = takeSocket();
+    auto fd = takeSocket();
     std::pair<int, std::string> resp;
     try
     {
@@ -258,12 +216,12 @@ void HttpTransport::request (uint16_t address, const uint8_t* data, size_t len)
     }
     catch (...)
     {
-        ::close (fd);
+        net::close (fd);
         if (o.preconnect)
             startConnect();
         throw;
     }
-    ::close (fd);
+    net::close (fd);
     if (o.preconnect)
         startConnect();
     auto [status, body] = resp;

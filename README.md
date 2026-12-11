@@ -12,8 +12,9 @@ There are two front ends, and both use the same engine:
 - **`bridge.py`**: a Python command-line bridge. It's the prototype, and it's the reference
   that the C++ version is checked against.
 - **SIDwire**: a JUCE instrument plugin (VST3 and AU) plus a standalone app, built from
-  `cpp/`. Up to version 0.1.1 it was called SID Bridge (see [the 0.2.0 notes](docs/releases/v0.2.0.md)
-  if you have that installed).
+  `cpp/`, for macOS and Windows ([on Windows](#on-windows): the app and the VST3). Up to
+  version 0.1.1 it was called SID Bridge (see [the 0.2.0 notes](docs/releases/v0.2.0.md) if
+  you have that installed).
 
 ![SIDwire: the Play tab, with the arpeggiator running over a chord held on the keyboard](docs/sidwire-plugin.png)
 
@@ -191,6 +192,34 @@ be switched off in About) and has SIDwire → Check for Updates…; the plugin c
 you press "Check for updates" in About. Nothing is sent beyond a request for the latest
 release of [dantaipan/sidwire](https://github.com/dantaipan/sidwire/releases).
 
+### On Windows
+
+SIDwire runs on Windows 10 and 11 (x64): the standalone app and the VST3 plug-in (there's no
+AU on Windows). `SIDwire-<version>-Setup.exe` from the
+[releases](https://github.com/dantaipan/sidwire/releases) installs both:
+
+- The app goes in `Program Files\SIDwire`, with a Start menu entry, and the plug-in in
+  `Common Files\VST3`. Rescan plug-ins in your DAW.
+- The installer isn't signed yet, so SmartScreen may say it "protected your PC": click
+  **More info**, then **Run anyway**.
+- It adds a Windows Firewall rule so the app can receive the C64U's audio (**Stream C64U
+  audio**, over UDP); uninstalling removes it. In a DAW the plug-in runs inside the DAW: if
+  Windows asks whether the DAW may use the network, allow it on private networks.
+- **A MIDI port may open in only one program at a time** (Windows 11's newer MIDI service
+  shares ports; older drivers don't). A port another program has shows in Setup as "in use by
+  another app"; close it there and SIDwire picks it up within a few seconds. In a DAW, leave
+  the keyboard to the DAW and use "From the host / app".
+- Settings and profiles live in `%APPDATA%\SIDwire`.
+
+To build it: Visual Studio 2022 (or its Build Tools) with the C++ workload, and CMake.
+
+```powershell
+cd cpp
+cmake --preset win-release; cmake --build --preset win-release; ctest --preset win-release
+```
+
+`bridge.py` is macOS only.
+
 ## Releasing
 
 `tools/make_release.sh` builds the app, the AU and the VST3 universal (Apple Silicon + Intel),
@@ -199,6 +228,11 @@ signs them with Developer ID (hardened runtime), notarizes and staples them, and
 "Developer ID Application" certificate and notarytool credentials (see the script). The
 version is the CMake project version in `cpp/CMakeLists.txt`. Publish the disk image as GitHub
 release `v<version>` with notes from `docs/releases/`; the update checker looks there.
+
+For Windows, pushing the `v<version>` tag is enough: the Windows workflow
+(`.github/workflows/windows.yml`) builds `SIDwire-<version>-Setup.exe` with
+`tools/make_release_windows.ps1` (Inno Setup) and attaches it to the release, adding its
+SHA-256 to the notes. The macOS app picks the disk image and Windows the installer.
 
 ## Licence
 
