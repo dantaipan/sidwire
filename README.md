@@ -7,6 +7,8 @@ computer. The computer works out every SID register value and writes it into the
 I/O space over the network, through the Ultimate DMA Service (or the REST API if that's
 switched off). Nothing runs on the C64, which just sits at the BASIC prompt.
 
+![How SIDwire works](docs/sidwire-how-it-works.svg)
+
 There are two front ends, and both use the same engine:
 
 - **`bridge.py`**: a Python command-line bridge. It's the prototype, and it's the reference
