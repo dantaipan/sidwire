@@ -20,12 +20,6 @@ There are two front ends, and both use the same engine:
 
 ![SIDwire: the Play tab, with the arpeggiator running over a chord held on the keyboard](docs/sidwire-plugin.png)
 
-[![Demo video: SIDwire playing a C64 Ultimate at 30 voices, with unison and effects](docs/sidwire-demo.jpg)](docs/sidwire-demo.mp4)
-
-**Demo (55 s, with sound):** the sound is the C64 Ultimate's own audio, recorded from its stream.
-SIDwire switches from the C64U's two SIDs (6 voices) to 30 voices, then plays chords with 3-voice
-unison on Square Lead, Thin Pulse and Organ, and ends with the arpeggiator and echo.
-
 ## What it does
 
 - Seven voice modes: **poly** (3 voices per SID, 6 with two, up to 30 with the C64U's split
