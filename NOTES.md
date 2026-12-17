@@ -743,7 +743,7 @@ The player was uninstalled from the C64 (IRQ vector back at $EA31).
   the Organ chord 0.43, was 0.75); "effects on the C64U": unison wobble 1.33 with 3 voices, 0.14
   with 1.
 
-## 6581 ADSR delay: release parking — 2026-12-16
+## 6581 ADSR delay: release parking — 2026-12-16 (0.3.4)
 - Measured with the C64U's audio out cabled into Scarlett input 2 (line level), timed against
   the interface's ADC timestamps: a raw DMA write → analog out is 4 ms, but SIDwire's default
   patch (A0 D9 R4) took 37 ms on every note. A gate-on starts the attack only when the
