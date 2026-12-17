@@ -4,8 +4,14 @@
 # Needs Visual Studio 2022 (or its Build Tools) with the C++ workload, CMake, and Inno Setup 6.
 # Run from anywhere:   powershell -ExecutionPolicy Bypass -File tools\make_release_windows.ps1
 #
+# USBSID-Pico support: pass -DriverDir <unpacked USBSID-Pico-driver-lib-windows-x86_64 archive> (or set
+# USBSID_DRIVER_DIR): the installer then ships usbsiddrv.dll and libusb-1.0.dll with app and VST3.
+# Without it the installer has no USBSID-Pico support.
+#
 # The version is the CMake project version (cpp/CMakeLists.txt). Attach the installer to the
 # GitHub release v<version> (next to the macOS disk image) so the update checker finds it.
+
+param([string]$DriverDir = $env:USBSID_DRIVER_DIR)
 
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -38,7 +44,16 @@ foreach ($f in @("Standalone\SIDwire.exe", "VST3\SIDwire.vst3")) {
 Write-Host "== Installer"
 $out = Join-Path $root "dist"
 New-Item -ItemType Directory -Force $out | Out-Null
-& $iscc /Q "/DAppVersion=$version" "/DArtefacts=$artefacts" "/DOutDir=$out" "tools\windows\sidwire.iss"
+$isccArgs = @("/Q", "/DAppVersion=$version", "/DArtefacts=$artefacts", "/DOutDir=$out")
+if ($DriverDir) {
+    $DriverDir = (Resolve-Path $DriverDir).Path
+    foreach ($f in @("bin\usbsiddrv.dll", "bin\libusb-1.0.dll")) {
+        if (-not (Test-Path (Join-Path $DriverDir $f))) { throw "missing $f in $DriverDir" }
+    }
+    $isccArgs += "/DDriverDir=$DriverDir"
+    Write-Host "USBSID-Pico driver library: $DriverDir"
+}
+& $iscc @isccArgs "tools\windows\sidwire.iss"
 if ($LASTEXITCODE) { throw "iscc failed" }
 
 $setup = Join-Path $out "SIDwire-$version-Setup.exe"

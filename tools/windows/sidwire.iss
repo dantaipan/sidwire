@@ -1,6 +1,8 @@
 ; SIDwire for Windows: the standalone app and the VST3, in one installer.
 ; Built by tools/make_release_windows.ps1 (and the Windows CI job on a v* tag):
-;   iscc /DAppVersion=<version> /DArtefacts=<...\SidBridge_artefacts\Release> /DOutDir=<dist> sidwire.iss
+;   iscc /DAppVersion=<version> /DArtefacts=<...\SidBridge_artefacts\Release> /DOutDir=<dist> [/DDriverDir=<...>] sidwire.iss
+; DriverDir (optional): an unpacked USBSID-Pico-driver-lib-windows-x86_64 archive. Its DLLs go beside the
+; app and into the VST3 bundle, where SIDwire loads them to play USBSID-Pico boards.
 ; Output: SIDwire-<version>-Setup.exe. Installs for all users (needs admin): the app in
 ; Program Files\SIDwire, the plug-in in Common Files\VST3, and a firewall rule so the app can
 ; receive the C64U's audio stream (UDP).
@@ -56,6 +58,12 @@ Source: "{#Artefacts}\Standalone\SIDwire.exe"; DestDir: "{app}"; Components: app
 Source: "readme.txt"; DestDir: "{app}"; DestName: "Read Me.txt"; Components: app; Flags: ignoreversion
 Source: "{#Artefacts}\VST3\SIDwire.vst3\*"; DestDir: "{commoncf64}\VST3\SIDwire.vst3"; Components: vst3; \
     Flags: ignoreversion recursesubdirs createallsubdirs
+#ifdef DriverDir
+Source: "{#DriverDir}\bin\*.dll"; DestDir: "{app}"; Components: app; Flags: ignoreversion
+Source: "{#DriverDir}\LICENSE"; DestDir: "{app}"; DestName: "USBSID-Pico-driver-LICENSE.txt"; Components: app; Flags: ignoreversion
+Source: "{#DriverDir}\LICENSE-EXCEPTION"; DestDir: "{app}"; DestName: "USBSID-Pico-driver-LICENSE-EXCEPTION.txt"; Components: app; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#DriverDir}\bin\*.dll"; DestDir: "{commoncf64}\VST3\SIDwire.vst3\Contents\x86_64-win"; Components: vst3; Flags: ignoreversion
+#endif
 
 [Icons]
 Name: "{group}\SIDwire"; Filename: "{app}\SIDwire.exe"

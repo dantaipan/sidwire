@@ -187,9 +187,12 @@ void EditorContent::timerCallback()
     switch (shown.state)
     {
         case BridgeStatus::State::connected:
-            pill = "Connected" + kDot + s.host.trim() + kDot + (shown.via.startsWith ("DMA") ? "DMA" : "HTTP");
+            pill = "Connected" + kDot + (s.transport == "usbsid" ? juce::String ("USBSID-Pico")
+                                         : s.transport == "midi" ? s.midiOutPort : s.host.trim()) + kDot
+                 + (s.transport == "usbsid" ? "USB" : s.transport == "midi" ? "MIDI" : shown.via.startsWith ("DMA") ? "DMA" : "HTTP");
             break;
-        case BridgeStatus::State::retrying:  pill = "Can't reach " + s.host.trim(); break;
+        case BridgeStatus::State::retrying:  pill = "Can't reach " + (s.transport == "usbsid" ? juce::String ("USBSID-Pico")
+                                                                    : s.transport == "midi" ? s.midiOutPort : s.host.trim()); break;
         case BridgeStatus::State::lockedOut: pill = "In use by another bridge"; break;
         case BridgeStatus::State::idle:      pill = "Not connected"; break;
     }
@@ -201,6 +204,7 @@ void EditorContent::timerCallback()
             if (auto* f = getCurrentlyFocusedComponent(); f == nullptr || (f != this && ! isParentOf (f)))
                 grabKeyboardFocus();
     stream.setToggleState (s.hearC64, juce::dontSendNotification);
+    stream.setVisible (s.transport != "usbsid" && s.transport != "midi");   // only the C64U streams audio
     if (tab == Tab::play)
         play.refresh (shown, s.setupDone);
     else

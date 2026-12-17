@@ -1,0 +1,1354 @@
+# SIDwire on Linux, macOS and Windows, one chain of three stages per platform:
+#   driver  USBSID-Pico driver shared library (test/ci/build_shared.sh of the driver repository)
+#   core    JUCE-free core, its tests and the Python tests with that library loaded (USBSID_LIB).
+#           No board is attached: opening one must fail with a clean error.
+#   app     JUCE standalone, VST3 and AU (macOS), packed with the library and uploaded
+# windows.yml makes the Windows installer on v* tags.
+name: App
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  DRIVER_REPO: LouDnl/USBSID-Pico-driver
+  DRIVER_REF: v2.3.0
+  DRIVER_VERSION: 2.3.0
+
+jobs:
+  driver-linux-x86_64:
+    name: driver ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64,   os: ubuntu-latest,  shell: bash }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - name: Checkout USBSID-Pico driver
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.DRIVER_REPO }}
+          ref: ${{ env.DRIVER_REF }}
+          path: driver
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y build-essential pkg-config libusb-1.0-0-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install libusb pkgconf
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          release: false
+          install: zip
+          pacboy: >-
+            toolchain:p
+            libusb:p
+            pkgconf:p
+
+      - name: Build the driver shared library
+        run: bash driver/test/ci/build_shared.sh "$DRIVER_VERSION" "$PWD/driver-lib"
+
+      - name: Upload the driver library
+        uses: actions/upload-artifact@v6
+        with:
+          name: usbsid-driver-lib-${{ matrix.name }}
+          path: |
+            driver-lib/USBSID-Pico-driver-lib-*.tar.gz
+            driver-lib/USBSID-Pico-driver-lib-*.zip
+          if-no-files-found: error
+
+  driver-macos-arm64:
+    name: driver ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64,    os: macos-15,       shell: bash }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - name: Checkout USBSID-Pico driver
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.DRIVER_REPO }}
+          ref: ${{ env.DRIVER_REF }}
+          path: driver
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y build-essential pkg-config libusb-1.0-0-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install libusb pkgconf
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          release: false
+          install: zip
+          pacboy: >-
+            toolchain:p
+            libusb:p
+            pkgconf:p
+
+      - name: Build the driver shared library
+        run: bash driver/test/ci/build_shared.sh "$DRIVER_VERSION" "$PWD/driver-lib"
+
+      - name: Upload the driver library
+        uses: actions/upload-artifact@v6
+        with:
+          name: usbsid-driver-lib-${{ matrix.name }}
+          path: |
+            driver-lib/USBSID-Pico-driver-lib-*.tar.gz
+            driver-lib/USBSID-Pico-driver-lib-*.zip
+          if-no-files-found: error
+
+  driver-macos-x86_64:
+    name: driver ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-x86_64,   os: macos-15-intel, shell: bash }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - name: Checkout USBSID-Pico driver
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.DRIVER_REPO }}
+          ref: ${{ env.DRIVER_REF }}
+          path: driver
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y build-essential pkg-config libusb-1.0-0-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install libusb pkgconf
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          release: false
+          install: zip
+          pacboy: >-
+            toolchain:p
+            libusb:p
+            pkgconf:p
+
+      - name: Build the driver shared library
+        run: bash driver/test/ci/build_shared.sh "$DRIVER_VERSION" "$PWD/driver-lib"
+
+      - name: Upload the driver library
+        uses: actions/upload-artifact@v6
+        with:
+          name: usbsid-driver-lib-${{ matrix.name }}
+          path: |
+            driver-lib/USBSID-Pico-driver-lib-*.tar.gz
+            driver-lib/USBSID-Pico-driver-lib-*.zip
+          if-no-files-found: error
+
+  driver-windows-x86_64:
+    name: driver ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x86_64, os: windows-2022,   shell: 'msys2 {0}' }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - name: Checkout USBSID-Pico driver
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.DRIVER_REPO }}
+          ref: ${{ env.DRIVER_REF }}
+          path: driver
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y build-essential pkg-config libusb-1.0-0-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install libusb pkgconf
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          release: false
+          install: zip
+          pacboy: >-
+            toolchain:p
+            libusb:p
+            pkgconf:p
+
+      - name: Build the driver shared library
+        run: bash driver/test/ci/build_shared.sh "$DRIVER_VERSION" "$PWD/driver-lib"
+
+      - name: Upload the driver library
+        uses: actions/upload-artifact@v6
+        with:
+          name: usbsid-driver-lib-${{ matrix.name }}
+          path: |
+            driver-lib/USBSID-Pico-driver-lib-*.tar.gz
+            driver-lib/USBSID-Pico-driver-lib-*.zip
+          if-no-files-found: error
+
+  core-linux-x86_64:
+    name: core ${{ matrix.name }}
+    needs: driver-linux-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64,   os: ubuntu-latest,  shell: bash }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - name: Checkout SIDwire
+        uses: actions/checkout@v5
+        with:
+          path: sidwire
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y build-essential cmake pkg-config libusb-1.0-0-dev libasound2-dev libjack-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install libusb cmake
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          release: false
+          install: unzip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+            ninja:p
+            libusb:p
+
+      - name: Download the driver library
+        uses: actions/download-artifact@v6
+        with:
+          name: usbsid-driver-lib-${{ matrix.name }}
+          path: driver-lib
+
+      - name: Unpack the driver library
+        run: |
+          mkdir -p driver-lib/unpacked
+          if [ "$RUNNER_OS" = Windows ]; then
+            unzip -qo driver-lib/USBSID-Pico-driver-lib-*.zip -d driver-lib/unpacked
+          else
+            tar -xzf driver-lib/USBSID-Pico-driver-lib-*.tar.gz -C driver-lib/unpacked
+          fi
+
+      - name: Point USBSID_LIB at the library
+        run: |
+          case "$RUNNER_OS" in
+            Linux) f=lib/libusbsiddrv.so ;;
+            macOS) f=lib/libusbsiddrv.dylib ;;
+            Windows) f=bin/usbsiddrv.dll ;;
+          esac
+          drv="$(echo "$PWD"/driver-lib/unpacked/*/)"
+          p="$drv$f"
+          test -f "$p" || { echo "missing $p"; exit 1; }
+          if [ "$RUNNER_OS" = Windows ]; then p="$(cygpath -w "$p")"; fi
+          echo "USBSID_LIB=$p" >> "$GITHUB_ENV"
+
+      - name: Configure the core
+        working-directory: sidwire/cpp
+        run: |
+          GEN=""
+          if [ "$RUNNER_OS" = Windows ]; then GEN="-G Ninja"; fi
+          cmake -S . -B build $GEN -DCMAKE_BUILD_TYPE=Release -DMSID_BUILD_PLUGIN=OFF -DMSID_COPY_PLUGINS=OFF
+
+      - name: Build the core
+        working-directory: sidwire/cpp
+        run: cmake --build build --parallel 4
+
+      - name: Test the core
+        working-directory: sidwire/cpp
+        run: ctest --test-dir build --output-on-failure --timeout 300
+
+      - name: Python tests (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+          .venv/bin/python -m pytest -q tests
+
+      - name: Bridge finds the library and no board (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire
+        run: |
+          out="$(.venv/bin/python bridge.py --list-usbsid 2>&1 || true)"
+          echo "$out"
+          echo "$out" | grep -q "no USBSID-Pico opened"
+
+  core-macos-arm64:
+    name: core ${{ matrix.name }}
+    needs: driver-macos-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64,    os: macos-15,       shell: bash }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - name: Checkout SIDwire
+        uses: actions/checkout@v5
+        with:
+          path: sidwire
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y build-essential cmake pkg-config libusb-1.0-0-dev libasound2-dev libjack-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install libusb cmake
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          release: false
+          install: unzip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+            ninja:p
+            libusb:p
+
+      - name: Download the driver library
+        uses: actions/download-artifact@v6
+        with:
+          name: usbsid-driver-lib-${{ matrix.name }}
+          path: driver-lib
+
+      - name: Unpack the driver library
+        run: |
+          mkdir -p driver-lib/unpacked
+          if [ "$RUNNER_OS" = Windows ]; then
+            unzip -qo driver-lib/USBSID-Pico-driver-lib-*.zip -d driver-lib/unpacked
+          else
+            tar -xzf driver-lib/USBSID-Pico-driver-lib-*.tar.gz -C driver-lib/unpacked
+          fi
+
+      - name: Point USBSID_LIB at the library
+        run: |
+          case "$RUNNER_OS" in
+            Linux) f=lib/libusbsiddrv.so ;;
+            macOS) f=lib/libusbsiddrv.dylib ;;
+            Windows) f=bin/usbsiddrv.dll ;;
+          esac
+          drv="$(echo "$PWD"/driver-lib/unpacked/*/)"
+          p="$drv$f"
+          test -f "$p" || { echo "missing $p"; exit 1; }
+          if [ "$RUNNER_OS" = Windows ]; then p="$(cygpath -w "$p")"; fi
+          echo "USBSID_LIB=$p" >> "$GITHUB_ENV"
+
+      - name: Configure the core
+        working-directory: sidwire/cpp
+        run: |
+          GEN=""
+          if [ "$RUNNER_OS" = Windows ]; then GEN="-G Ninja"; fi
+          cmake -S . -B build $GEN -DCMAKE_BUILD_TYPE=Release -DMSID_BUILD_PLUGIN=OFF -DMSID_COPY_PLUGINS=OFF
+
+      - name: Build the core
+        working-directory: sidwire/cpp
+        run: cmake --build build --parallel 4
+
+      - name: Test the core
+        working-directory: sidwire/cpp
+        run: ctest --test-dir build --output-on-failure --timeout 300
+
+      - name: Python tests (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+          .venv/bin/python -m pytest -q tests
+
+      - name: Bridge finds the library and no board (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire
+        run: |
+          out="$(.venv/bin/python bridge.py --list-usbsid 2>&1 || true)"
+          echo "$out"
+          echo "$out" | grep -q "no USBSID-Pico opened"
+
+  core-macos-x86_64:
+    name: core ${{ matrix.name }}
+    needs: driver-macos-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-x86_64,   os: macos-15-intel, shell: bash }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - name: Checkout SIDwire
+        uses: actions/checkout@v5
+        with:
+          path: sidwire
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y build-essential cmake pkg-config libusb-1.0-0-dev libasound2-dev libjack-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install libusb cmake
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          release: false
+          install: unzip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+            ninja:p
+            libusb:p
+
+      - name: Download the driver library
+        uses: actions/download-artifact@v6
+        with:
+          name: usbsid-driver-lib-${{ matrix.name }}
+          path: driver-lib
+
+      - name: Unpack the driver library
+        run: |
+          mkdir -p driver-lib/unpacked
+          if [ "$RUNNER_OS" = Windows ]; then
+            unzip -qo driver-lib/USBSID-Pico-driver-lib-*.zip -d driver-lib/unpacked
+          else
+            tar -xzf driver-lib/USBSID-Pico-driver-lib-*.tar.gz -C driver-lib/unpacked
+          fi
+
+      - name: Point USBSID_LIB at the library
+        run: |
+          case "$RUNNER_OS" in
+            Linux) f=lib/libusbsiddrv.so ;;
+            macOS) f=lib/libusbsiddrv.dylib ;;
+            Windows) f=bin/usbsiddrv.dll ;;
+          esac
+          drv="$(echo "$PWD"/driver-lib/unpacked/*/)"
+          p="$drv$f"
+          test -f "$p" || { echo "missing $p"; exit 1; }
+          if [ "$RUNNER_OS" = Windows ]; then p="$(cygpath -w "$p")"; fi
+          echo "USBSID_LIB=$p" >> "$GITHUB_ENV"
+
+      - name: Configure the core
+        working-directory: sidwire/cpp
+        run: |
+          GEN=""
+          if [ "$RUNNER_OS" = Windows ]; then GEN="-G Ninja"; fi
+          cmake -S . -B build $GEN -DCMAKE_BUILD_TYPE=Release -DMSID_BUILD_PLUGIN=OFF -DMSID_COPY_PLUGINS=OFF
+
+      - name: Build the core
+        working-directory: sidwire/cpp
+        run: cmake --build build --parallel 4
+
+      - name: Test the core
+        working-directory: sidwire/cpp
+        run: ctest --test-dir build --output-on-failure --timeout 300
+
+      - name: Python tests (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+          .venv/bin/python -m pytest -q tests
+
+      - name: Bridge finds the library and no board (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire
+        run: |
+          out="$(.venv/bin/python bridge.py --list-usbsid 2>&1 || true)"
+          echo "$out"
+          echo "$out" | grep -q "no USBSID-Pico opened"
+
+  core-windows-x86_64:
+    name: core ${{ matrix.name }}
+    needs: driver-windows-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x86_64, os: windows-2022,   shell: 'msys2 {0}' }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - name: Checkout SIDwire
+        uses: actions/checkout@v5
+        with:
+          path: sidwire
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y build-essential cmake pkg-config libusb-1.0-0-dev libasound2-dev libjack-dev
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install libusb cmake
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          release: false
+          install: unzip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+            ninja:p
+            libusb:p
+
+      - name: Download the driver library
+        uses: actions/download-artifact@v6
+        with:
+          name: usbsid-driver-lib-${{ matrix.name }}
+          path: driver-lib
+
+      - name: Unpack the driver library
+        run: |
+          mkdir -p driver-lib/unpacked
+          if [ "$RUNNER_OS" = Windows ]; then
+            unzip -qo driver-lib/USBSID-Pico-driver-lib-*.zip -d driver-lib/unpacked
+          else
+            tar -xzf driver-lib/USBSID-Pico-driver-lib-*.tar.gz -C driver-lib/unpacked
+          fi
+
+      - name: Point USBSID_LIB at the library
+        run: |
+          case "$RUNNER_OS" in
+            Linux) f=lib/libusbsiddrv.so ;;
+            macOS) f=lib/libusbsiddrv.dylib ;;
+            Windows) f=bin/usbsiddrv.dll ;;
+          esac
+          drv="$(echo "$PWD"/driver-lib/unpacked/*/)"
+          p="$drv$f"
+          test -f "$p" || { echo "missing $p"; exit 1; }
+          if [ "$RUNNER_OS" = Windows ]; then p="$(cygpath -w "$p")"; fi
+          echo "USBSID_LIB=$p" >> "$GITHUB_ENV"
+
+      - name: Configure the core
+        working-directory: sidwire/cpp
+        run: |
+          GEN=""
+          if [ "$RUNNER_OS" = Windows ]; then GEN="-G Ninja"; fi
+          cmake -S . -B build $GEN -DCMAKE_BUILD_TYPE=Release -DMSID_BUILD_PLUGIN=OFF -DMSID_COPY_PLUGINS=OFF
+
+      - name: Build the core
+        working-directory: sidwire/cpp
+        run: cmake --build build --parallel 4
+
+      - name: Test the core
+        working-directory: sidwire/cpp
+        run: ctest --test-dir build --output-on-failure --timeout 300
+
+      - name: Python tests (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+          .venv/bin/python -m pytest -q tests
+
+      - name: Bridge finds the library and no board (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire
+        run: |
+          out="$(.venv/bin/python bridge.py --list-usbsid 2>&1 || true)"
+          echo "$out"
+          echo "$out" | grep -q "no USBSID-Pico opened"
+
+  app-linux-x86_64:
+    name: app ${{ matrix.name }}
+    needs: core-linux-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64,   os: ubuntu-latest,  shell: bash }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - name: Check for Visual Studio (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw "Visual Studio is not installed on this runner" }
+          & $vswhere -latest -products * -property installationPath
+
+      - name: Checkout SIDwire
+        uses: actions/checkout@v5
+        with:
+          path: sidwire
+          submodules: true
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y build-essential cmake pkg-config \
+            libusb-1.0-0-dev libasound2-dev libjack-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxi-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev xvfb xauth
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install libusb cmake
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          release: false
+          install: unzip
+
+      - name: Download the driver library
+        uses: actions/download-artifact@v6
+        with:
+          name: usbsid-driver-lib-${{ matrix.name }}
+          path: driver-lib
+
+      - name: Unpack the driver library
+        run: |
+          mkdir -p driver-lib/unpacked
+          if [ "$RUNNER_OS" = Windows ]; then
+            unzip -qo driver-lib/USBSID-Pico-driver-lib-*.zip -d driver-lib/unpacked
+          else
+            tar -xzf driver-lib/USBSID-Pico-driver-lib-*.tar.gz -C driver-lib/unpacked
+          fi
+
+      - name: Configure and build (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire/cpp
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMSID_COPY_PLUGINS=OFF
+          xvfb-run -a cmake --build build --parallel 4
+
+      - name: Configure and build (macOS)
+        if: runner.os == 'macOS'
+        working-directory: sidwire/cpp
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMSID_COPY_PLUGINS=OFF
+          cmake --build build --parallel 4
+
+      - name: Configure and build (Windows, MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: sidwire/cpp
+        run: |
+          cmake --preset win-release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build --preset win-release --parallel
+
+      - name: Package
+        run: |
+          out="$PWD/SIDwire-${{ matrix.name }}"
+          drv="$(echo "$PWD"/driver-lib/unpacked/*/)"
+          build=sidwire/cpp/build
+          if [ "$RUNNER_OS" = Windows ]; then build=sidwire/cpp/build/win-release; fi
+          art="$build/plugin/SidBridge_artefacts/Release"
+          mkdir -p "$out/driver-licence"
+          cp sidwire/LICENSE "$out/"
+          cp "$drv"LICENSE* "$out/driver-licence/"
+          case "$RUNNER_OS" in
+            Linux)
+              cp "$art/Standalone/SIDwire" "$out/"
+              cp -R "$art/VST3/SIDwire.vst3" "$out/"
+              for d in "$out" "$out/SIDwire.vst3/Contents/x86_64-linux"; do
+                cp -L "$drv"lib/libusbsiddrv.so "$d/"
+              done
+              ;;
+            macOS)
+              cp -R "$art/Standalone/SIDwire.app" "$art/VST3/SIDwire.vst3" "$art/AU/SIDwire.component" "$out/"
+              for b in "$out"/SIDwire.app "$out"/SIDwire.vst3 "$out"/SIDwire.component; do
+                cp -L "$drv"lib/libusbsiddrv.dylib "$drv"lib/libusb-1.0.dylib "$b/Contents/MacOS/"
+                # added files break the ad-hoc seal of the bundle, sign it again
+                codesign --force --deep -s - "$b"
+              done
+              ;;
+            Windows)
+              cp "$art/Standalone/SIDwire.exe" "$out/"
+              cp -R "$art/VST3/SIDwire.vst3" "$out/"
+              for d in "$out" "$out/SIDwire.vst3/Contents/x86_64-win"; do
+                cp "$drv"bin/*.dll "$d/"
+              done
+              ;;
+          esac
+          find "$out" -maxdepth 4
+          # artifact upload drops the executable bit: pack Linux and macOS as tar
+          if [ "$RUNNER_OS" != Windows ]; then tar -czf "SIDwire-${{ matrix.name }}.tar.gz" "SIDwire-${{ matrix.name }}"; fi
+
+      - name: Upload the app (Linux, macOS)
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: SIDwire-${{ matrix.name }}
+          path: SIDwire-${{ matrix.name }}.tar.gz
+          if-no-files-found: error
+
+      - name: Upload the app (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: SIDwire-${{ matrix.name }}
+          path: SIDwire-${{ matrix.name }}
+          if-no-files-found: error
+
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire/cpp
+        run: xvfb-run -a ctest --test-dir build --output-on-failure --timeout 300
+
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
+        working-directory: sidwire/cpp
+        run: ctest --test-dir build --output-on-failure --timeout 300
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: sidwire/cpp
+        run: ctest --preset win-release --timeout 300
+
+  app-macos-arm64:
+    name: app ${{ matrix.name }}
+    needs: core-macos-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-arm64,    os: macos-15,       shell: bash }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - name: Check for Visual Studio (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw "Visual Studio is not installed on this runner" }
+          & $vswhere -latest -products * -property installationPath
+
+      - name: Checkout SIDwire
+        uses: actions/checkout@v5
+        with:
+          path: sidwire
+          submodules: true
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y build-essential cmake pkg-config \
+            libusb-1.0-0-dev libasound2-dev libjack-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxi-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev xvfb xauth
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install libusb cmake
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          release: false
+          install: unzip
+
+      - name: Download the driver library
+        uses: actions/download-artifact@v6
+        with:
+          name: usbsid-driver-lib-${{ matrix.name }}
+          path: driver-lib
+
+      - name: Unpack the driver library
+        run: |
+          mkdir -p driver-lib/unpacked
+          if [ "$RUNNER_OS" = Windows ]; then
+            unzip -qo driver-lib/USBSID-Pico-driver-lib-*.zip -d driver-lib/unpacked
+          else
+            tar -xzf driver-lib/USBSID-Pico-driver-lib-*.tar.gz -C driver-lib/unpacked
+          fi
+
+      - name: Configure and build (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire/cpp
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMSID_COPY_PLUGINS=OFF
+          xvfb-run -a cmake --build build --parallel 4
+
+      - name: Configure and build (macOS)
+        if: runner.os == 'macOS'
+        working-directory: sidwire/cpp
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMSID_COPY_PLUGINS=OFF
+          cmake --build build --parallel 4
+
+      - name: Configure and build (Windows, MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: sidwire/cpp
+        run: |
+          cmake --preset win-release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build --preset win-release --parallel
+
+      - name: Package
+        run: |
+          out="$PWD/SIDwire-${{ matrix.name }}"
+          drv="$(echo "$PWD"/driver-lib/unpacked/*/)"
+          build=sidwire/cpp/build
+          if [ "$RUNNER_OS" = Windows ]; then build=sidwire/cpp/build/win-release; fi
+          art="$build/plugin/SidBridge_artefacts/Release"
+          mkdir -p "$out/driver-licence"
+          cp sidwire/LICENSE "$out/"
+          cp "$drv"LICENSE* "$out/driver-licence/"
+          case "$RUNNER_OS" in
+            Linux)
+              cp "$art/Standalone/SIDwire" "$out/"
+              cp -R "$art/VST3/SIDwire.vst3" "$out/"
+              for d in "$out" "$out/SIDwire.vst3/Contents/x86_64-linux"; do
+                cp -L "$drv"lib/libusbsiddrv.so "$d/"
+              done
+              ;;
+            macOS)
+              cp -R "$art/Standalone/SIDwire.app" "$art/VST3/SIDwire.vst3" "$art/AU/SIDwire.component" "$out/"
+              for b in "$out"/SIDwire.app "$out"/SIDwire.vst3 "$out"/SIDwire.component; do
+                cp -L "$drv"lib/libusbsiddrv.dylib "$drv"lib/libusb-1.0.dylib "$b/Contents/MacOS/"
+                # added files break the ad-hoc seal of the bundle, sign it again
+                codesign --force --deep -s - "$b"
+              done
+              ;;
+            Windows)
+              cp "$art/Standalone/SIDwire.exe" "$out/"
+              cp -R "$art/VST3/SIDwire.vst3" "$out/"
+              for d in "$out" "$out/SIDwire.vst3/Contents/x86_64-win"; do
+                cp "$drv"bin/*.dll "$d/"
+              done
+              ;;
+          esac
+          find "$out" -maxdepth 4
+          # artifact upload drops the executable bit: pack Linux and macOS as tar
+          if [ "$RUNNER_OS" != Windows ]; then tar -czf "SIDwire-${{ matrix.name }}.tar.gz" "SIDwire-${{ matrix.name }}"; fi
+
+      - name: Upload the app (Linux, macOS)
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: SIDwire-${{ matrix.name }}
+          path: SIDwire-${{ matrix.name }}.tar.gz
+          if-no-files-found: error
+
+      - name: Upload the app (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: SIDwire-${{ matrix.name }}
+          path: SIDwire-${{ matrix.name }}
+          if-no-files-found: error
+
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire/cpp
+        run: xvfb-run -a ctest --test-dir build --output-on-failure --timeout 300
+
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
+        working-directory: sidwire/cpp
+        run: ctest --test-dir build --output-on-failure --timeout 300
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: sidwire/cpp
+        run: ctest --preset win-release --timeout 300
+
+  app-macos-x86_64:
+    name: app ${{ matrix.name }}
+    needs: core-macos-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-x86_64,   os: macos-15-intel, shell: bash }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - name: Check for Visual Studio (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw "Visual Studio is not installed on this runner" }
+          & $vswhere -latest -products * -property installationPath
+
+      - name: Checkout SIDwire
+        uses: actions/checkout@v5
+        with:
+          path: sidwire
+          submodules: true
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y build-essential cmake pkg-config \
+            libusb-1.0-0-dev libasound2-dev libjack-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxi-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev xvfb xauth
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install libusb cmake
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          release: false
+          install: unzip
+
+      - name: Download the driver library
+        uses: actions/download-artifact@v6
+        with:
+          name: usbsid-driver-lib-${{ matrix.name }}
+          path: driver-lib
+
+      - name: Unpack the driver library
+        run: |
+          mkdir -p driver-lib/unpacked
+          if [ "$RUNNER_OS" = Windows ]; then
+            unzip -qo driver-lib/USBSID-Pico-driver-lib-*.zip -d driver-lib/unpacked
+          else
+            tar -xzf driver-lib/USBSID-Pico-driver-lib-*.tar.gz -C driver-lib/unpacked
+          fi
+
+      - name: Configure and build (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire/cpp
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMSID_COPY_PLUGINS=OFF
+          xvfb-run -a cmake --build build --parallel 4
+
+      - name: Configure and build (macOS)
+        if: runner.os == 'macOS'
+        working-directory: sidwire/cpp
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMSID_COPY_PLUGINS=OFF
+          cmake --build build --parallel 4
+
+      - name: Configure and build (Windows, MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: sidwire/cpp
+        run: |
+          cmake --preset win-release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build --preset win-release --parallel
+
+      - name: Package
+        run: |
+          out="$PWD/SIDwire-${{ matrix.name }}"
+          drv="$(echo "$PWD"/driver-lib/unpacked/*/)"
+          build=sidwire/cpp/build
+          if [ "$RUNNER_OS" = Windows ]; then build=sidwire/cpp/build/win-release; fi
+          art="$build/plugin/SidBridge_artefacts/Release"
+          mkdir -p "$out/driver-licence"
+          cp sidwire/LICENSE "$out/"
+          cp "$drv"LICENSE* "$out/driver-licence/"
+          case "$RUNNER_OS" in
+            Linux)
+              cp "$art/Standalone/SIDwire" "$out/"
+              cp -R "$art/VST3/SIDwire.vst3" "$out/"
+              for d in "$out" "$out/SIDwire.vst3/Contents/x86_64-linux"; do
+                cp -L "$drv"lib/libusbsiddrv.so "$d/"
+              done
+              ;;
+            macOS)
+              cp -R "$art/Standalone/SIDwire.app" "$art/VST3/SIDwire.vst3" "$art/AU/SIDwire.component" "$out/"
+              for b in "$out"/SIDwire.app "$out"/SIDwire.vst3 "$out"/SIDwire.component; do
+                cp -L "$drv"lib/libusbsiddrv.dylib "$drv"lib/libusb-1.0.dylib "$b/Contents/MacOS/"
+                # added files break the ad-hoc seal of the bundle, sign it again
+                codesign --force --deep -s - "$b"
+              done
+              ;;
+            Windows)
+              cp "$art/Standalone/SIDwire.exe" "$out/"
+              cp -R "$art/VST3/SIDwire.vst3" "$out/"
+              for d in "$out" "$out/SIDwire.vst3/Contents/x86_64-win"; do
+                cp "$drv"bin/*.dll "$d/"
+              done
+              ;;
+          esac
+          find "$out" -maxdepth 4
+          # artifact upload drops the executable bit: pack Linux and macOS as tar
+          if [ "$RUNNER_OS" != Windows ]; then tar -czf "SIDwire-${{ matrix.name }}.tar.gz" "SIDwire-${{ matrix.name }}"; fi
+
+      - name: Upload the app (Linux, macOS)
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: SIDwire-${{ matrix.name }}
+          path: SIDwire-${{ matrix.name }}.tar.gz
+          if-no-files-found: error
+
+      - name: Upload the app (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: SIDwire-${{ matrix.name }}
+          path: SIDwire-${{ matrix.name }}
+          if-no-files-found: error
+
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire/cpp
+        run: xvfb-run -a ctest --test-dir build --output-on-failure --timeout 300
+
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
+        working-directory: sidwire/cpp
+        run: ctest --test-dir build --output-on-failure --timeout 300
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: sidwire/cpp
+        run: ctest --preset win-release --timeout 300
+
+  app-windows-x86_64:
+    name: app ${{ matrix.name }}
+    needs: core-windows-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x86_64, os: windows-2022,   shell: 'msys2 {0}' }
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+
+    steps:
+      - name: Check for Visual Studio (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw "Visual Studio is not installed on this runner" }
+          & $vswhere -latest -products * -property installationPath
+
+      - name: Checkout SIDwire
+        uses: actions/checkout@v5
+        with:
+          path: sidwire
+          submodules: true
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y build-essential cmake pkg-config \
+            libusb-1.0-0-dev libasound2-dev libjack-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxi-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev xvfb xauth
+
+      - name: Install dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: brew install libusb cmake
+
+      - name: Set up MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          release: false
+          install: unzip
+
+      - name: Download the driver library
+        uses: actions/download-artifact@v6
+        with:
+          name: usbsid-driver-lib-${{ matrix.name }}
+          path: driver-lib
+
+      - name: Unpack the driver library
+        run: |
+          mkdir -p driver-lib/unpacked
+          if [ "$RUNNER_OS" = Windows ]; then
+            unzip -qo driver-lib/USBSID-Pico-driver-lib-*.zip -d driver-lib/unpacked
+          else
+            tar -xzf driver-lib/USBSID-Pico-driver-lib-*.tar.gz -C driver-lib/unpacked
+          fi
+
+      - name: Configure and build (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire/cpp
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMSID_COPY_PLUGINS=OFF
+          xvfb-run -a cmake --build build --parallel 4
+
+      - name: Configure and build (macOS)
+        if: runner.os == 'macOS'
+        working-directory: sidwire/cpp
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DMSID_COPY_PLUGINS=OFF
+          cmake --build build --parallel 4
+
+      - name: Configure and build (Windows, MSVC)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: sidwire/cpp
+        run: |
+          cmake --preset win-release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build --preset win-release --parallel
+
+      - name: Package
+        run: |
+          out="$PWD/SIDwire-${{ matrix.name }}"
+          drv="$(echo "$PWD"/driver-lib/unpacked/*/)"
+          build=sidwire/cpp/build
+          if [ "$RUNNER_OS" = Windows ]; then build=sidwire/cpp/build/win-release; fi
+          art="$build/plugin/SidBridge_artefacts/Release"
+          mkdir -p "$out/driver-licence"
+          cp sidwire/LICENSE "$out/"
+          cp "$drv"LICENSE* "$out/driver-licence/"
+          case "$RUNNER_OS" in
+            Linux)
+              cp "$art/Standalone/SIDwire" "$out/"
+              cp -R "$art/VST3/SIDwire.vst3" "$out/"
+              for d in "$out" "$out/SIDwire.vst3/Contents/x86_64-linux"; do
+                cp -L "$drv"lib/libusbsiddrv.so "$d/"
+              done
+              ;;
+            macOS)
+              cp -R "$art/Standalone/SIDwire.app" "$art/VST3/SIDwire.vst3" "$art/AU/SIDwire.component" "$out/"
+              for b in "$out"/SIDwire.app "$out"/SIDwire.vst3 "$out"/SIDwire.component; do
+                cp -L "$drv"lib/libusbsiddrv.dylib "$drv"lib/libusb-1.0.dylib "$b/Contents/MacOS/"
+                # added files break the ad-hoc seal of the bundle, sign it again
+                codesign --force --deep -s - "$b"
+              done
+              ;;
+            Windows)
+              cp "$art/Standalone/SIDwire.exe" "$out/"
+              cp -R "$art/VST3/SIDwire.vst3" "$out/"
+              for d in "$out" "$out/SIDwire.vst3/Contents/x86_64-win"; do
+                cp "$drv"bin/*.dll "$d/"
+              done
+              ;;
+          esac
+          find "$out" -maxdepth 4
+          # artifact upload drops the executable bit: pack Linux and macOS as tar
+          if [ "$RUNNER_OS" != Windows ]; then tar -czf "SIDwire-${{ matrix.name }}.tar.gz" "SIDwire-${{ matrix.name }}"; fi
+
+      - name: Upload the app (Linux, macOS)
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: SIDwire-${{ matrix.name }}
+          path: SIDwire-${{ matrix.name }}.tar.gz
+          if-no-files-found: error
+
+      - name: Upload the app (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v6
+        with:
+          name: SIDwire-${{ matrix.name }}
+          path: SIDwire-${{ matrix.name }}
+          if-no-files-found: error
+
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        working-directory: sidwire/cpp
+        run: xvfb-run -a ctest --test-dir build --output-on-failure --timeout 300
+
+      - name: Test (macOS)
+        if: runner.os == 'macOS'
+        working-directory: sidwire/cpp
+        run: ctest --test-dir build --output-on-failure --timeout 300
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: sidwire/cpp
+        run: ctest --preset win-release --timeout 300
+
+  release:
+    name: release
+    needs: [app-linux-x86_64, app-macos-arm64, app-macos-x86_64, app-windows-x86_64]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Download the built apps
+        uses: actions/download-artifact@v6
+        with:
+          pattern: SIDwire-*
+          path: builds
+
+      - name: Pack release files
+        run: |
+          mkdir dist
+          cp builds/*/*.tar.gz dist/
+          (cd builds && python3 -m zipfile -c ../dist/SIDwire-windows-x86_64.zip SIDwire-windows-x86_64)
+          ls -l dist
+
+      - name: Attach to the release, creating it when missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --generate-notes
+          gh release upload "$TAG" dist/* --clobber

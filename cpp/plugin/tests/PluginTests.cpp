@@ -1,8 +1,13 @@
 // SIDwire plugin, headless: the real processor against a fake C64U on localhost.
 // Checks host-parameter -> SID, MIDI -> SID, MIDI -> parameter write-back, programs,
 // the shared instance lock and state round trips.
+#if defined(__GNUC__) || defined(__clang__)
+// values compared here are set exactly (parameters, silence): exact equality is intended
+#pragma GCC diagnostic ignored "-Wfloat-equal"
+#endif
 #include "FakeC64U.h"
 #include "LocalNetwork.h"
+#include "SetupPage.h"
 #include "Migration.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
@@ -106,7 +111,7 @@ TEST_CASE ("plugin connects and writes the init patch to both SIDs", "[plugin]")
     Rig r;
     CHECK (r.fake.at (0xD404) == 0x40);       // pulse, gate off
     CHECK (cutoffAt (r.fake) == 2047);
-    CHECK (r.proc.bridge().status().voices.size() == 6);
+    CHECK (waitFor ([&] { return r.proc.bridge().status().voices.size() == 6; }));
 }
 
 TEST_CASE ("host parameter moves reach the SID", "[plugin]")
@@ -273,6 +278,177 @@ TEST_CASE ("DMA is the default and falls back to HTTP when the service is off", 
     CHECK (waitFor ([&] { return fake.at (0xD418) == 0x1F; }));
 }
 
+TEST_CASE ("setup: more settings opens by itself when a USBSID-Pico is attached", "[plugin]")
+{
+    const auto real = SetupPage::usbsidAttached;
+    for (bool attached : { false, true })
+    {
+        SetupPage::usbsidAttached = [attached] { return attached; };
+        SidBridgeProcessor proc;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        auto* via = findById (*ed, "via");
+        REQUIRE (via != nullptr);
+        pump (500);
+        CHECK (via->isVisible() == attached);
+    }
+    SetupPage::usbsidAttached = real;
+}
+
+TEST_CASE ("setup: USB mode has no Find, and the board serials do not take over the C64U address", "[plugin]")
+{
+    const auto real = SetupPage::usbsidAttached;
+    SetupPage::usbsidAttached = [] { return false; };
+    SidBridgeProcessor proc;
+    BridgeSettings s;
+    s.host = "192.168.1.64";
+    s.transport = "usbsid";
+    s.enabled = false;
+    proc.bridge().setSettings (s);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    auto* find = findById (*ed, "find");
+    auto* host = dynamic_cast<juce::TextEditor*> (findById (*ed, "host"));
+    REQUIRE (find != nullptr);
+    REQUIRE (host != nullptr);
+    dynamic_cast<SidBridgeEditor*> (ed.get())->showTab (SidBridgeEditor::Tab::setup);
+    pump (500);
+    CHECK_FALSE (find->isVisible());
+    CHECK (host->getText().isEmpty());
+    s.transport = "http";
+    proc.bridge().setSettings (s);
+    CHECK (waitFor ([&] { return find->isVisible(); }));
+    CHECK (host->getText() == "192.168.1.64");
+    SetupPage::usbsidAttached = real;
+}
+
+TEST_CASE ("settings: transport midi and midiOutPort round trip and take part in ==", "[plugin]")
+{
+    BridgeSettings s;
+    CHECK (s.midiOutPort.isEmpty());
+    s.transport = "midi";
+    s.midiOutPort = "USBSID-Pico MIDI 1";
+    const auto back = BridgeSettings::fromValueTree (s.toValueTree());
+    CHECK (back.transport == "midi");
+    CHECK (back.midiOutPort == "USBSID-Pico MIDI 1");
+    CHECK (back == s);
+    auto other = back;
+    other.midiOutPort = "Other port";
+    CHECK_FALSE (other == back);
+    CHECK (BridgeSettings::fromValueTree (juce::ValueTree()).midiOutPort.isEmpty());
+}
+
+TEST_CASE ("settings: arpBy and bendBy default to sidwire, round trip and take part in ==", "[plugin]")
+{
+    BridgeSettings s;
+    CHECK (s.arpBy == "sidwire");
+    CHECK (s.bendBy == "sidwire");
+    s.arpBy = "board";
+    s.bendBy = "board";
+    const auto back = BridgeSettings::fromValueTree (s.toValueTree());
+    CHECK (back.arpBy == "board");
+    CHECK (back.bendBy == "board");
+    CHECK (back == s);
+    auto other = back;
+    other.arpBy = "sidwire";
+    CHECK_FALSE (other == back);
+    other = back;
+    other.bendBy = "sidwire";
+    CHECK_FALSE (other == back);
+    const auto old = BridgeSettings::fromValueTree (juce::ValueTree ("Bridge"));   // saved before the switches existed
+    CHECK (old.arpBy == "sidwire");
+    CHECK (old.bendBy == "sidwire");
+}
+
+// The live port path (open, CC map read, notes out) needs a real or virtual MIDI device: not covered here.
+TEST_CASE ("midi transport: no port chosen, or a port that does not exist, does not connect", "[plugin]")
+{
+    SidBridgeProcessor proc;
+    BridgeSettings s;
+    s.transport = "midi";
+    proc.bridge().setSettings (s);
+    CHECK (waitFor ([&] { return proc.bridge().status().message == "Choose a MIDI output port"; }, 5000));
+    s.midiOutPort = "SIDwire test port that does not exist";
+    proc.bridge().setSettings (s);
+    CHECK (waitFor ([&] { return proc.bridge().status().message.startsWith ("MIDI: no MIDI output named"); }, 5000));
+    CHECK (proc.bridge().status().state == BridgeStatus::State::idle);
+}
+
+TEST_CASE ("setup: MIDI mode shows the port box instead of the address and Find", "[plugin]")
+{
+    const auto real = SetupPage::usbsidAttached;
+    SetupPage::usbsidAttached = [] { return false; };
+    SidBridgeProcessor proc;
+    BridgeSettings s;
+    s.host = "192.168.1.64";
+    s.transport = "midi";
+    s.enabled = false;
+    proc.bridge().setSettings (s);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    auto* find = findById (*ed, "find");
+    auto* host = findById (*ed, "host");
+    auto* midiOut = findById (*ed, "midiOut");
+    REQUIRE (find != nullptr);
+    REQUIRE (host != nullptr);
+    REQUIRE (midiOut != nullptr);
+    dynamic_cast<SidBridgeEditor*> (ed.get())->showTab (SidBridgeEditor::Tab::setup);
+    pump (500);
+    CHECK (midiOut->isVisible());
+    CHECK_FALSE (host->isVisible());
+    CHECK_FALSE (find->isVisible());
+    s.transport = "http";
+    proc.bridge().setSettings (s);
+    CHECK (waitFor ([&] { return find->isVisible() && host->isVisible() && ! midiOut->isVisible(); }));
+    SetupPage::usbsidAttached = real;
+}
+
+TEST_CASE ("setup: the Arpeggio and Pitch bend switches show in MIDI mode only", "[plugin]")
+{
+    const auto real = SetupPage::usbsidAttached;
+    SetupPage::usbsidAttached = [] { return false; };
+    SidBridgeProcessor proc;
+    BridgeSettings s;
+    s.host = "192.168.1.64";
+    s.transport = "midi";
+    s.enabled = false;
+    proc.bridge().setSettings (s);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    auto* more = dynamic_cast<juce::Button*> (findById (*ed, "more"));
+    auto* arp = findById (*ed, "arpBy");
+    auto* bend = findById (*ed, "bendBy");
+    REQUIRE (more != nullptr);
+    REQUIRE (arp != nullptr);
+    REQUIRE (bend != nullptr);
+    dynamic_cast<SidBridgeEditor*> (ed.get())->showTab (SidBridgeEditor::Tab::setup);
+    pump (500);
+    more->triggerClick();   // under More settings
+    CHECK (waitFor ([&] { return arp->isVisible() && bend->isVisible(); }));
+    s.transport = "http";
+    proc.bridge().setSettings (s);
+    CHECK (waitFor ([&] { return ! arp->isVisible() && ! bend->isVisible(); }));
+    s.transport = "midi";
+    s.arpBy = "board";
+    s.bendBy = "board";
+    proc.bridge().setSettings (s);
+    CHECK (waitFor ([&] { return arp->isVisible() && bend->isVisible(); }));
+    SetupPage::usbsidAttached = real;
+}
+
+TEST_CASE ("setup: the knobs switch offers every SID", "[plugin]")
+{
+    FakeC64U fake;
+    SidBridgeProcessor proc;
+    BridgeSettings s;
+    s.host = "127.0.0.1:" + juce::String (fake.port);
+    s.transport = "http";
+    s.bases = "D400,D420,D440,D460";
+    s.encoderPort = "-";
+    proc.bridge().setSettings (s);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    auto* many = dynamic_cast<juce::ComboBox*> (findById (*ed, "targetMany"));
+    REQUIRE (many != nullptr);
+    dynamic_cast<SidBridgeEditor*> (ed.get())->showTab (SidBridgeEditor::Tab::setup);   // only the shown tab refreshes
+    CHECK (waitFor ([&] { return many->getNumItems() == 5 && many->isVisible(); }, 4000));   // All + 4 SIDs
+}
+
 TEST_CASE ("editor lists MIDI inputs, including ones that appear after it opened", "[plugin]")
 {
     SidBridgeProcessor proc;
@@ -291,7 +467,8 @@ TEST_CASE ("editor lists MIDI inputs, including ones that appear after it opened
     SKIP ("Windows has no virtual MIDI ports to test with");
    #endif
     auto port = juce::MidiOutput::createNewDevice ("MSID Editor Port Test");   // a new MIDI source
-    REQUIRE (port != nullptr);
+    if (port == nullptr)
+        SKIP ("this machine cannot create virtual MIDI ports");
     CHECK (waitFor ([&] { return lists ("MSID Editor Port Test"); }, 4000));
 }
 
@@ -860,7 +1037,8 @@ TEST_CASE ("profiles: the controls port comes from the profile when set to auto"
     SKIP ("Windows has no virtual MIDI ports to test with");
    #endif
     auto out = juce::MidiOutput::createNewDevice ("MSID Auto Controls");
-    REQUIRE (out != nullptr);
+    if (out == nullptr)
+        SKIP ("this machine cannot create virtual MIDI ports");
     pump (300);
     up.write ("knobs.toml", "name = \"Knobs\"\n[ports]\ncontrols = \"MSID Auto Controls\"\n"
                             "[[control]]\nport = \"controls\"\ncc = 16\nmode = \"relative-signed\"\nsteps = 16\nparam = \"resonance\"\n");
@@ -1065,7 +1243,8 @@ TEST_CASE ("standalone: an empty notes port opens the profile's notes port by it
     SKIP ("Windows has no virtual MIDI ports to test with");
    #endif
     auto keys = juce::MidiOutput::createNewDevice ("MSID Standalone Keys");
-    REQUIRE (keys != nullptr);
+    if (keys == nullptr)
+        SKIP ("this machine cannot create virtual MIDI ports");
     pump (300);
     up.write ("keys.toml", "name = \"Keys\"\n[ports]\nnotes = \"MSID Standalone Keys\"\n");
     FakeC64U fake;
@@ -1610,7 +1789,7 @@ TEST_CASE ("Voices 24: the C64U plays 8 UltiSIDs while connected, and is put bac
         s.enabled = false;
         proc.bridge().setSettings (s);
         CHECK (waitFor ([&] { return asShipped (fake); }));
-        CHECK (sidrestore::load (keyOf (fake)).empty());
+        CHECK (waitFor ([&] { return sidrestore::load (keyOf (fake)).empty(); }));   // cleared after the C64U took the put-back
     }
     {
         SidBridgeProcessor proc;   // and on quit

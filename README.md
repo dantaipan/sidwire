@@ -51,6 +51,32 @@ There are two front ends, and both use the same engine:
 The bridge uses the **Ultimate DMA Service** (C64U menu → Network Settings) by default and
 falls back to the REST API when it's off. See [Latency](#latency-what-to-expect).
 
+## USBSID-Pico boards (multiboard)
+
+Instead of a C64 Ultimate, SIDwire can play [USBSID-Pico](https://github.com/LouDnl/USBSID-Pico) boards
+over USB. Every attached board is opened and their SIDs are played as one list (board order = SID
+order: two boards with two SIDs each give four SIDs, and voice modes and split layout use all of
+them). There is no network and no host lock; boards are the device.
+
+```
+bridge.py --list-usbsid                  # open the boards, show their SIDs (6581 / 8580), exit
+bridge.py --usbsid                       # play every attached board
+bridge.py --usbsid SERIAL1,SERIAL2       # only these boards, in this order
+```
+
+Or set `[device] transport = "usbsid"` and the `[usbsid]` table in `config.toml` (`serials`, `sids`,
+`library`). `[sid] bases` is ignored for USB.
+
+Both front ends load USBSID-Pico's driver library (`libusbsiddrv`, its `USBSID_Manager` C interface) at
+run time. Unpack a driver library archive into `lib/` beside `bridge.py` (or beside the app, or into
+the VST3 bundle), or point to it with `[usbsid] library` (Python) or `USBSID_LIB` (both).
+`test/ci/build_shared.sh` in the driver repository builds an archive for Linux, macOS and Windows. The
+Windows installer ships the DLLs. Linux needs libusb-1.0 installed; macOS archives bundle it. In the
+plugin or app, pick **USB** beside *Send via* on the Setup tab (**More settings** opens by itself when a
+board is attached): its address field holds board serials (empty = every board). The driver is GPLv3-or-later and SIDwire is AGPLv3; GPLv3 section 13 allows
+combining both. Details, CI and troubleshooting:
+[docs/usbsid.md](docs/usbsid.md).
+
 ## Latency: what to expect
 
 Short version: playing live through the C64U's own audio output feels like a hardware synth

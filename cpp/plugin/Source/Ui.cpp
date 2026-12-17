@@ -351,8 +351,12 @@ void Chip::paintButton (juce::Graphics& g, bool over, bool down)
     g.drawFittedText (getButtonText(), area.reduced (4, 0), juce::Justification::centred, 1, 1.0f);
 }
 
-Segmented::Segmented (juce::StringArray labels)
+Segmented::Segmented (juce::StringArray labels) { setLabels (labels); }
+
+void Segmented::setLabels (const juce::StringArray& labels)
 {
+    chips.clear();
+    current = -1;
     for (int i = 0; i < labels.size(); ++i)
     {
         auto c = std::make_unique<Chip> (labels[i]);
@@ -361,9 +365,11 @@ Segmented::Segmented (juce::StringArray labels)
             if (onChange)
                 onChange (i);
         };
+        c->setTooltip (tooltip);
         addAndMakeVisible (*c);
         chips.push_back (std::move (c));
     }
+    resized();
 }
 
 void Segmented::setSelected (int index)

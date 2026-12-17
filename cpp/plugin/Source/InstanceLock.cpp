@@ -89,8 +89,9 @@ bool InstanceLock::acquire (const std::string& path, std::string& holder)
         return false;
     }
     auto pid = std::to_string ((int) ::getpid());
-    ::ftruncate (fd, 0);
-    ::pwrite (fd, pid.data(), pid.size(), 0);
+    // the holder pid is advisory: a failed write leaves the lock itself intact
+    const bool wrote = ::ftruncate (fd, 0) == 0 && ::pwrite (fd, pid.data(), pid.size(), 0) >= 0;
+    (void) wrote;
     handle = fd;
     return true;
 }

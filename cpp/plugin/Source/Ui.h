@@ -136,7 +136,7 @@ struct RightClickable : Base
 class Chip : public RightClickable<juce::TextButton>
 {
 public:
-    explicit Chip (const juce::String& text = {}) { setButtonText (text); }
+    explicit Chip (const juce::String& caption = {}) { setButtonText (caption); }
     void setSelected (bool s) { if (s != selected) { selected = s; repaint(); } }
     bool isSelected() const { return selected; }
     juce::Path icon;   // drawn above the text, in a 28x12 box
@@ -150,16 +150,19 @@ class Segmented : public juce::Component
 {
 public:
     explicit Segmented (juce::StringArray labels);
+    /// Replace the chips; the caller sets the selection again.
+    void setLabels (const juce::StringArray& labels);
     void setSelected (int index);
     int selected() const { return current; }
     std::function<void (int)> onChange;
     void resized() override;
     void paint (juce::Graphics&) override;
     Chip& chip (int i) { return *chips[(size_t) i]; }
-    void setTooltip (const juce::String& t) { for (auto& c : chips) c->setTooltip (t); }
+    void setTooltip (const juce::String& t) { tooltip = t; for (auto& c : chips) c->setTooltip (t); }
 private:
     std::vector<std::unique_ptr<Chip>> chips;
     int current = -1;
+    juce::String tooltip;
 };
 
 /// A rotary knob with its value, label, a hint line and an optional badge (what controls it).
@@ -215,6 +218,7 @@ class Card : public juce::Component
 {
 public:
     explicit Card (const juce::String& t) : title (t) { setInterceptsMouseClicks (false, true); }
+    void setHeading (const juce::String& t) { if (t != title) { title = t; repaint(); } }
     void setStep (int number, bool done, const juce::String& note = {}) { step = number; stepDone = done; stepNote = note; repaint(); }
     void paint (juce::Graphics&) override;
     /// The area for the card's controls, in the parent's coordinates (they are the parent's children).

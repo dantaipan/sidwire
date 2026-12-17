@@ -5,7 +5,16 @@
 host = ""                  # C64U address; empty = find it on the network (bridge.py --find)
 password = ""              # Network password; leave empty if none
 video = "PAL"              # "PAL" or "NTSC" (sets the SID clock for pitch)
-transport = "dma"          # "dma" (Ultimate DMA Service, TCP 64; falls back to HTTP if it's off) or "http"
+transport = "dma"          # "dma" (Ultimate DMA Service, TCP 64; falls back to HTTP if it's off), "http",
+                           # or "usbsid" (USBSID-Pico boards over USB, see [usbsid]; or bridge.py --usbsid)
+
+# USBSID-Pico boards (transport = "usbsid" or bridge.py --usbsid). Every attached board is used, and
+# their SIDs are played as one list (board order = SID order); [sid] bases is ignored then.
+[usbsid]
+serials = []               # only these board serials, in this order; empty = every attached board
+sids = 0                   # play only the first N SIDs; 0 = all
+library = ""               # path to the USBSID-Pico driver shared library (libusbsiddrv); empty = USBSID_LIB
+                           # environment variable, then the library search path
 
 [sid]
 bases = [0xD400, 0xD420]   # SID base addresses, or "auto" to use whatever the C64U has mapped

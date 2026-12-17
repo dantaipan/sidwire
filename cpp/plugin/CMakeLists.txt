@@ -66,6 +66,9 @@ target_compile_definitions(SidBridge PUBLIC
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0)
 
+# link-time optimisation on GCC: use every core instead of serial LTRANS jobs
+target_link_options(SidBridge PUBLIC "$<$<CXX_COMPILER_ID:GNU>:-flto=auto>")
+
 target_link_libraries(SidBridge
     PRIVATE
         msid::core

@@ -1,40 +1,27 @@
-# SIDwire on Windows: build and test every push; on a v* tag, make the installer and attach it
-# to the GitHub release (which the macOS release script creates with the disk image).
+# SIDwire Windows installer: on a v* tag, make it and attach it to the GitHub release (which the
+# macOS release script creates with the disk image). The installer ships USBSID-Pico driver DLLs,
+# built with MSYS2 from the driver repository and loaded by SIDwire at run time to play USBSID-Pico
+# boards. app.yml builds and tests the app on every push.
 name: Windows
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: write   # attach the installer to the release
+
+env:
+  DRIVER_REPO: LouDnl/USBSID-Pico-driver
+  DRIVER_REF: v2.3.0
+  DRIVER_VERSION: 2.3.0
 
 concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
-  test:
-    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    runs-on: windows-2022
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-      - name: Configure
-        working-directory: cpp
-        run: cmake --preset win-release
-      - name: Build
-        working-directory: cpp
-        run: cmake --build --preset win-release --parallel
-      - name: Test
-        working-directory: cpp
-        run: ctest --preset win-release --timeout 300
-
   release:
     if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     runs-on: windows-2022
@@ -43,6 +30,32 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+      - name: Checkout USBSID-Pico driver
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.DRIVER_REPO }}
+          ref: ${{ env.DRIVER_REF }}
+          path: driver
+      - name: Set up MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          release: false
+          install: zip
+          pacboy: >-
+            toolchain:p
+            libusb:p
+            pkgconf:p
+      - name: Build the driver DLL
+        shell: msys2 {0}
+        run: bash driver/test/ci/build_shared.sh "$DRIVER_VERSION" "$PWD/driver-lib"
+      - name: Unpack driver DLL for installer
+        shell: pwsh
+        run: |
+          Expand-Archive -Path (Get-ChildItem driver-lib\USBSID-Pico-driver-lib-windows-*.zip).FullName -DestinationPath driver-lib\unpacked
+          $dir = (Get-ChildItem driver-lib\unpacked -Directory | Select-Object -First 1).FullName
+          "USBSID_DRIVER_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Inno Setup
         shell: pwsh
         run: |

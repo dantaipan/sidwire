@@ -29,6 +29,7 @@ from engine import (DEFAULTS, Engine, Part, Slot, load_config, load_presets,  # 
 from profiles import Profile, ProfileError, list_profiles, load_profile
 from sid import SidState
 from transport import DmaSocketTransport, DryRunTransport, Flusher, HttpTransport, TransportError
+from usbsid import UsbSidTransport, synth_bases
 
 DMA_HINT = "enable C64U menu → Network Settings → Ultimate DMA Service"
 
@@ -208,7 +209,7 @@ class StatusUI:
             recent = sorted(list(self.t.latencies)[-50:])
             lat = f"{recent[len(recent) // 2] * 1000:.1f} ms"
         conn = Text("● connected", "green") if self.fl.connected else Text(f"● RETRYING  {self.fl.last_error[:60]}", "bold red")
-        via = "DMA" if isinstance(self.t, DmaSocketTransport) else "HTTP"
+        via = "USB" if isinstance(self.t, UsbSidTransport) else "DMA" if isinstance(self.t, DmaSocketTransport) else "HTTP"
         head = Text.assemble(conn, f"   via {via}   writes/s {self.rate:4.0f}   latency {lat or '-'}   "
                              f"errors {self.fl.errors}   in: {', '.join(self.ports)}")
         parts = []
@@ -255,6 +256,10 @@ def main() -> None:
     ap.add_argument("--dma", action="store_true",
                     help="use the Ultimate DMA Service (TCP 64); the default unless [device].transport = \"http\"")
     ap.add_argument("--http", action="store_true", help="use the REST API (HTTP writemem) instead of the DMA service")
+    ap.add_argument("--usbsid", nargs="?", const="", metavar="SERIALS",
+                    help="play USBSID-Pico boards over USB instead of a C64U: every attached board, or "
+                         "only the comma separated serials (board order = SID order)")
+    ap.add_argument("--list-usbsid", action="store_true", help="open the USBSID-Pico boards, show their SIDs and exit")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args()
 
@@ -292,6 +297,24 @@ def main() -> None:
             print(f'Put this in config.toml: [device] host = "{found[0].ip}"')
         return
 
+    usb_serials = None     # None = not USBSID; a list (maybe empty = every board) = USBSID
+    if a.usbsid is not None:
+        usb_serials = [x.strip() for x in a.usbsid.split(",") if x.strip()]
+    elif str(dev.get("transport", "")).lower() == "usbsid":
+        usb_serials = [str(x) for x in cfg["usbsid"].get("serials", [])]
+    if a.list_usbsid:
+        try:
+            t = UsbSidTransport(usb_serials or [str(x) for x in cfg["usbsid"].get("serials", [])],
+                                cfg["usbsid"].get("library", ""))
+        except TransportError as e:
+            sys.exit(str(e))
+        for b in t.boards:
+            print(f"board {b.index + 1}: serial {b.serial or '?'}  {b.numsids} SID(s)  pcb v{b.pcbversion / 10:.1f}"
+                  + (f"  FMopl SID {b.fmoplsid}" if b.fmoplsid >= 0 else ""))
+        print(t.describe())
+        t.close()
+        return
+
     if a.sids:
         for addr, srcs in detect_sids(host, password).items():
             print(f"${addr:04X}: {' + '.join(srcs)}")
@@ -322,10 +345,12 @@ def main() -> None:
                 pass
         return
 
-    if not a.dry_run:
+    if usb_serials is not None:
+        pass    # no C64U to find and no host lock: USB boards are the device
+    elif not a.dry_run:
         acquire_instance_lock(lock_path_for(host))
     clock = sid.NTSC_CLOCK if dev["video"].upper() == "NTSC" else sid.PAL_CLOCK
-    if not a.dry_run and not host:
+    if not a.dry_run and not host and usb_serials is None:
         from finder import find_ultimates
         log.info("No C64U address set: searching the network...")
         found = [d for d in find_ultimates(password=password) if not d.locked]
@@ -335,13 +360,29 @@ def main() -> None:
         host = found[0].ip
         log.info("Using %s. To skip the search next time, put this in config.local.toml: "
                  '[device] host = "%s"', found[0].describe(), host)
-    bases = resolve_bases(cfg, host, password, a.dry_run)
-    states = [SidState(b, clock) for b in bases]
     want = "http" if a.http else "dma" if a.dma else str(dev.get("transport", "dma")).lower()
-    if a.dry_run:
+    if usb_serials is not None and not a.dry_run:
+        # boards decide SID count; engine addresses SIDs at synthetic bases
+        try:
+            transport = UsbSidTransport(usb_serials, cfg["usbsid"].get("library", ""),
+                                        clock_hz=clock)
+        except TransportError as e:
+            sys.exit(str(e))
+        log.info("USBSID-Pico: %s", transport.describe())
+        bases = synth_bases(transport.sid_count)
+        limit = int(cfg["usbsid"].get("sids", 0))      # [usbsid] sids = N plays only the first N
+        if 0 < limit < len(bases):
+            bases = bases[:limit]
+    elif usb_serials is not None:
+        bases = synth_bases(max(1, int(cfg["usbsid"].get("sids", 0)) or 2))     # dry run: no boards to ask
         transport = DryRunTransport(echo=True, out=lambda s: log.info("%s", s))
     else:
-        transport = open_transport(host, password, want)
+        bases = resolve_bases(cfg, host, password, a.dry_run)
+        if a.dry_run:
+            transport = DryRunTransport(echo=True, out=lambda s: log.info("%s", s))
+        else:
+            transport = open_transport(host, password, want)
+    states = [SidState(b, clock) for b in bases]
     eng_cfg = cfg["engine"]
     fl = Flusher(transport, states, interval_ms=float(eng_cfg["flush_ms"]),
                  strict_order=bool(eng_cfg["strict_order"]))
@@ -362,7 +403,7 @@ def main() -> None:
     try:
         fl.flush()
     except TransportError as e:
-        sys.exit(f"Cannot reach the C64U: {e}")
+        sys.exit(f"Cannot reach the {'USBSID-Pico' if usb_serials is not None else 'C64U'}: {e}")
     fl.start()
 
     port = mido.open_input(port_name, callback=engine.handle)
@@ -381,7 +422,8 @@ def main() -> None:
     for c in profile.controls:
         log.debug("  %s", c.describe())
     voices = sum(len(p.slots) for p in engine.parts)
-    via = "dry run" if a.dry_run else f"{host} via {'DMA' if isinstance(transport, DmaSocketTransport) else 'HTTP'}"
+    via = ("dry run" if a.dry_run else "USB" if usb_serials is not None
+           else f"{host} via {'DMA' if isinstance(transport, DmaSocketTransport) else 'HTTP'}")
     log.info("playing %r -> SID %s: %s layout, %d voices, %d presets (%s). Ctrl-C to stop.",
              port_name, ", ".join(f"${b:04X}" for b in bases), engine.layout, voices,
              len(presets), via)

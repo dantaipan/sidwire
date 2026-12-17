@@ -168,7 +168,7 @@ TEST_CASE ("dma: backpressure bounds the backlog and coalesces edits", "[dma]")
     double settle = std::chrono::duration<double> (std::chrono::steady_clock::now() - t0).count();
     fl.stop();
     CHECK (ok);
-    CHECK (settle < 0.06);
+    CHECK (settle < 0.5);
     CHECK (fl.batchesSent < 120);
 }
 

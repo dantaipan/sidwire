@@ -92,6 +92,7 @@ PATCH_KEYS = {"name", "waveform", "pulse_width", "attack", "decay", "sustain", "
 
 DEFAULTS: dict = {
     "device": {"host": "", "password": "", "video": "PAL", "transport": "dma"},
+    "usbsid": {"serials": [], "library": "", "sids": 0},
     "sid": {"bases": [0xD400]},
     "controller": {"profile": "generic", "notes_port": "", "controls_port": ""},
     "engine": {"mode": "poly", "layout": "poly", "legato": True, "flush_ms": 5,
