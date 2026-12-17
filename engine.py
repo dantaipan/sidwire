@@ -13,6 +13,14 @@ Released voices are muted once their release has run out (frequency set to 0): a
 leaking the oscillator at about -66 dBFS even with the envelope at zero, a hum at the last
 note's pitch that never fades (measured, NOTES.md). service() does this; call it every ~20-50 ms.
 
+Release parking ([engine] park_release): at the same moment, a released voice's release rate is
+set to 0, and a note-on puts the patch's release back in the write that sets the gate, after it
+(SidState.snapshot). The 6581 starts an attack only when its envelope's 15-bit rate counter
+reaches the attack's period; if the rate before the gate-on (the release) was slower, the counter
+is usually past that and must wrap first: up to 32768 cycles, 33 ms. With A0 and R4 that was
+nearly every note (37 ms write → analog out instead of 4 ms, NOTES.md). A resting voice now
+counts at the fastest rate, so its next note starts at once; release tails are unchanged.
+
 Velocity ([engine] velocity / velocity_amount): scale = 1 - amount * (1 - velocity/127)
   * "sustain": each voice's sustain level = round(patch sustain * scale). Per voice, so every
                note of a chord keeps its own level. The attack peak is the same for every note
@@ -145,6 +153,7 @@ class Slot:
     on_time: int = 0
     off_time: int = 0
     off_at: float = 0.0       # clock time of the note-off (for mute_after_release)
+    parked: bool = True       # release set to 0 while it rests (park_release); a note-on restores it
     vel: float = 1.0          # velocity scale of the note (velocity "sustain")
     offset: float = 0.0       # semitones above the note: a stack interval or unison detune
 
@@ -192,6 +201,7 @@ class Engine:
         self._tick_lock = threading.Lock()
         self.lock = threading.RLock()    # MIDI callbacks vs service() on another thread
         self.mute_after_release = bool(eng.get("mute_after_release", True))
+        self.park_release = bool(eng.get("park_release", True))
         self.now = time.monotonic        # replaceable clock (golden vectors use a fake one)
         self.velocity_mode = "off"
         self.velocity_amount = 0.0
@@ -286,6 +296,13 @@ class Engine:
             return part.patch["sustain"]
         slot = self._slot_at.get((sid_index, voice))
         return round(part.patch["sustain"] * (slot.vel if slot is not None else 1.0))
+
+    def _release_for(self, part: Part, sid_index: int, voice: int) -> int:
+        """The release nibble to write for one voice: 0 while it rests (park_release), else the patch's."""
+        slot = self._slot_at.get((sid_index, voice))
+        if self.park_release and slot is not None and slot.parked:
+            return 0
+        return part.patch["release"]
 
     def _volume_for(self, part: Part) -> int:
         if self.velocity_mode != "volume":
@@ -445,7 +462,8 @@ class Engine:
                     if force or "pulse_width" in patch:
                         st.set_pulse_width(v, p["pulse_width"])
                     if force or patch.keys() & {"attack", "decay", "sustain", "release"}:
-                        st.set_adsr(v, p["attack"], p["decay"], self._sustain_for(part, i, v), p["release"])
+                        st.set_adsr(v, p["attack"], p["decay"], self._sustain_for(part, i, v),
+                                    self._release_for(part, i, v))
                     if force or patch.keys() & {"filter_voices", "filter_mode"}:
                         # routing a voice into the filter with no mode selected silences it
                         st.set_filter_route(v, bool(p["filter_voices"]) and p["filter_mode"] != "off")
@@ -613,9 +631,11 @@ class Engine:
         elif slot.gated:                             # steal / retrigger: gate-off goes out first
             self.fl.gate(slot.sid, v, False)
             self.fl.barrier()
+        slot.parked = False
         with self.fl.edit():
             st.set_note(v, note, part.bend + slot.offset)
-            st.set_adsr(v, s=self._sustain_for(part, slot.sid, v))   # before the gate (flush order)
+            # the sustain level rides with the gate; a parked release comes back after it (flush order)
+            st.set_adsr(v, s=self._sustain_for(part, slot.sid, v), r=p["release"])
         self.fl.gate(slot.sid, v, True)
         slot.note, slot.gated, slot.on_time = note, True, self._tick()
 
@@ -624,21 +644,28 @@ class Engine:
         slot.gated, slot.off_time, slot.off_at = False, self._tick(), self.now()
 
     def service(self) -> None:
-        """Arpeggiator steps (without MIDI clock), and muting voices whose release has run out
-        (see the module docstring). Call every few ms while the arpeggiator runs, else ~20-50 ms."""
+        """Arpeggiator steps (without MIDI clock), and muting and parking voices whose release has
+        run out (see the module docstring). Call every few ms while the arpeggiator runs, else
+        ~20-50 ms."""
         with self.lock:
             now = self.now()
             if self.voice_mode == "arp":
                 self._arp_service(now)
-            if not self.mute_after_release:
+            if not (self.mute_after_release or self.park_release):
                 return
             for part in self.parts:
                 done_after = RELEASE_S[part.patch["release"]] * 1.2 + 0.05
                 for s in part.slots:
-                    if not s.gated and s.note is not None and now - s.off_at >= done_after:
+                    if s.gated or now - s.off_at < done_after:
+                        continue
+                    if self.mute_after_release and s.note is not None:
                         with self.fl.edit():
                             self.states[s.sid].set_freq(s.voice, 0)
                         s.note = None
+                    if self.park_release and not s.parked:
+                        s.parked = True
+                        with self.fl.edit():
+                            self.states[s.sid].set_adsr(s.voice, r=0)
 
     def _arp_service(self, now: float) -> None:
         clocked = self._clock_active(now)
@@ -801,9 +828,12 @@ class Engine:
                 elif name == "sustain":
                     for v in range(sid.NUM_VOICES):
                         st.set_adsr(v, s=self._sustain_for(part, i, v))
-                elif name in ("attack", "decay", "release"):
+                elif name in ("attack", "decay"):
                     for v in range(sid.NUM_VOICES):
                         st.set_adsr(v, **{name[0]: value})
+                elif name == "release":
+                    for v in range(sid.NUM_VOICES):
+                        st.set_adsr(v, r=self._release_for(part, i, v))
                 elif name == "volume":
                     st.set_volume(self._volume_for(part))
         if name == "volume":

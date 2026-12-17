@@ -72,8 +72,8 @@ TEST_CASE ("snapshot splits control after ADSR", "[sid]")
     s.setGate (0, true);
     auto w = s.snapshot (true);
     REQUIRE (w.size() == 2);
-    CHECK (w[0] == Write { 0xD405, { 0x23, 0x45 } });
-    CHECK (w[1] == Write { 0xD404, { 0x21 } });
+    CHECK (w[0] == Write { 0xD405, { 0x23 } });               // attack/decay first
+    CHECK (w[1] == Write { 0xD404, { 0x21, 0x23, 0x45 } });   // gate, then the release after it
     s.setAdsr (0, 1);
     s.setGate (0, false);
     CHECK (s.snapshot (false).size() == 1);

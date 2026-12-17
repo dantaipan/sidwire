@@ -77,10 +77,11 @@ Raw-socket `HttpTransport`, 200 PUT writes to $D41B (read-only OSC3 → harmless
   That's the typical case for a note-on after a pause.
 - Idle pre-opened sockets survive ≥ 8 s (tested 0.5–8 s, all hits). `max_idle` default = 5 s.
 - Filter sweep via Flusher: 3148 cutoff changes in 4 s coalesced into 282 writes (70/s).
-- Write ordering: one writemem is *assumed* (not verified) to be applied in ascending address order — a
-  DMA burst of ≤25 bytes takes only µs anyway. So freq/PW precede
+- Write ordering: one writemem is applied in ascending address order (assumed here; confirmed on
+  the 6581 on 2026-12-16, see "6581 ADSR delay"). So freq/PW precede
   each voice's control byte. Only when control **and** ADSR of a voice change together is the
-  batch split (ADSR first, then control) — costs one extra round trip in that rare case.
+  batch split (ADSR first, then control) — costs one extra round trip in that rare case. Since
+  2026-12-16 a gate-on's release goes after its gate instead.
 - Retrigger (gate off+on inside one window) is preserved by committing the gate-off as its
   own batch — no blocking in the MIDI thread.
 
@@ -741,3 +742,56 @@ The player was uninstalled from the C64 (IRQ vector back at $EA31).
 - Hardware tests: "no thumps at 30 voices" passes (held unison chord 0.30, a preset under it 0.52,
   the Organ chord 0.43, was 0.75); "effects on the C64U": unison wobble 1.33 with 3 voices, 0.14
   with 1.
+
+## 6581 ADSR delay: release parking — 2026-12-16
+- Measured with the C64U's audio out cabled into Scarlett input 2 (line level), timed against
+  the interface's ADC timestamps: a raw DMA write → analog out is 4 ms, but SIDwire's default
+  patch (A0 D9 R4) took 37 ms on every note. A gate-on starts the attack only when the
+  envelope's 15-bit rate counter matches the attack period (9 cycles for A0). The counter runs
+  at the previous rate's period (release R4: 149), so it is usually past 9 and must wrap:
+  up to 32768 cycles = 33 ms. So most of the "≈ 40 ms note → stream" (Latency write-up above)
+  was this delay, not the stream's buffering.
+- Raw-DMA probe (scratch script), A0 D9 S10 R4, voice 1 of $D400, 0.25 s
+  notes 0.3 s apart:
+
+  | Mode | Write → analog out | Slow (> 15 ms) |
+  |---|---|---|
+  | R4 throughout (0.3.3) | 37.2 ms | 12 / 12 |
+  | parked: R0 once silent; gate + SR = A4 in one write ($00–$06) | 4.0 ms | 7 / 84 |
+  | parked, SR = A4 in its own write just before the gate | 36.8 ms | 8 / 12 |
+  | parked, A1 D9 instead of A0 | 4.1 ms | 0 / 48 |
+
+  - Row 3 vs row 2: the restore must land after the gate, and in one write it does. This also
+    confirms that a write's bytes land in address order.
+  - The ~8 % left with A0 is the same as with release 0 throughout (5 / 24): it seems to be a
+    race when attack and release share the fastest
+    period (9). A1 never did. No software fix while the attack is 0; rotating voices doesn't help.
+- Fix (Python + C++, `[engine] park_release = true`, `EngineConfig::parkRelease`):
+  - `service()` parks a voice at the same moment `mute_after_release` mutes it (not gated,
+    1.2 × the datasheet release + 50 ms after its note-off): release nibble 0. `Slot.parked`
+    starts true, so `init_chip` writes R0 everywhere.
+  - All release writes go through `_release_for` / `releaseFor` (patch apply, release knob):
+    a parked voice keeps 0 and its patch's release waits for its next note.
+  - A note-on unparks and writes the patch's release with the sustain level in the edit before
+    the gate.
+  - `SidState.snapshot`: a release change no longer splits the batch when its voice's gate goes
+    on: it rides after the gate, in the same write. When the batch splits anyway (an attack/decay
+    change), that voice's $+6 goes in the second write with the control registers. A gate-off
+    with a new release still splits: release first.
+  - Vectors: `park=` config key, scenarios `park_release_on` / `park_release_off`; all
+    regenerated (R0 now shows in every init and after each release).
+- End to end on the analog out, default patch, 2 × 6581, poly, 32 notes (0.2 s on, 0.3 s off):
+
+  | Path | Park off | Park on |
+  |---|---|---|
+  | bridge.py over DMA, virtual MIDI port | 37.3 ms (31 / 32 slow) | 4.6 ms (3 / 32) |
+  | bridge.py over HTTP | | 5.9 ms (2 / 32) |
+  | C++ core (Engine + Flusher + DmaSocketTransport, soft $17/$18, as the plugin) | 36.5 ms (30 / 32) | 3.8 ms (4 / 32) |
+  | C++ core, merged-span writes | | 3.8 ms (3 / 32) |
+  | C++ core, network stream packet arrival | 38.4 ms | 5.8 ms |
+
+  - Mono, 5 notes a second (0.12 s on, 0.08 s off): ≈ 38 ms with or without parking. The voice
+    is re-gated before its release is over, so it never gets parked. Poly takes the voice
+    released longest ago, so it mostly gets a rested one. Rotating mono/arp notes onto rested
+    voices would fix it, at the cost of overlapping release tails in mono (not done).
+

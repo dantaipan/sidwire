@@ -130,6 +130,7 @@ struct EngineConfig
     bool legato = true;
     bool hardRestart = false;
     bool muteAfterRelease = true;   // zero a voice's frequency once its release is over (6581 leak hum)
+    bool parkRelease = true;        // ... and its release rate, put back by the next gate-on (6581 ADSR delay; engine.py)
     std::string velocity = "sustain";   // off | sustain | volume (see engine.py)
     double velocityAmount = 1.0;        // 0..1: scale = 1 - amount * (1 - velocity/127)
     Patch patch;
@@ -163,6 +164,7 @@ struct Slot
     bool gated = false;
     long long onTime = 0, offTime = 0;
     double offAt = 0;          // clock time of the note-off (seconds, for muteAfterRelease)
+    bool parked = true;        // release set to 0 while it rests (parkRelease); a note-on restores it
     double vel = 1.0;          // velocity scale of the note (velocity "sustain")
     double offset = 0.0;       // semitones above the note: a stack interval or unison detune
 };
@@ -233,7 +235,7 @@ public:
     /// Next filter mode in filterCycle for the knob target parts; returns it.
     std::string cycleFilterMode();
     void panic();
-    /// Mute voices whose release has run out (see engine.py). Call every ~20-50 ms.
+    /// Mute and park voices whose release has run out (see engine.py). Call every ~20-50 ms.
     void service();
     /// Clock in seconds; replaceable (golden vectors use a fake one).
     std::function<double()> now;
@@ -275,6 +277,7 @@ private:
     void setVelocityFields (const std::string& mode, double amount);
     double velScale (int velocity) const { return 1.0 - velAmount * (1.0 - velocity / 127.0); }
     int sustainFor (const Part& part, int sidIndex, int voice) const;
+    int releaseFor (const Part& part, int sidIndex, int voice) const;
     int volumeFor (const Part& part) const;
     void releaseVoice (Slot& slot);
     void buildParts();

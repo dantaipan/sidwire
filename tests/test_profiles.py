@@ -118,7 +118,7 @@ def test_relative_twos_knob_on_notes_port():
     e.handle(mido.Message("control_change", control=10, value=1))
     assert e.patch["release"] == 5
     e.handle(mido.Message("control_change", control=10, value=126))   # -2
-    assert e.patch["release"] == 3 and st.get_adsr(0)[3] == 3
+    assert e.patch["release"] == 3 and st.get_adsr(0)[3] == 0   # resting voice: release parked
 
 
 def test_channel_specific_control_and_any_channel():

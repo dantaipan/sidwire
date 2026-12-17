@@ -114,7 +114,7 @@ def test_preset_applies_and_keeps_gates():
     assert b.get_cutoff() == 600                 # poly part spans both SIDs
     assert e.patch["name"] == "Bass"
     assert e.patch["sustain"] == 10              # keys not in preset are kept
-    assert a.get_adsr(1) == (0, 9, 10, 4)
+    assert a.get_adsr(1) == (0, 9, 10, 0)        # resting voice: release parked
     assert a.get_adsr(0) == (0, 9, 8, 4)         # the held note keeps its velocity (100/127)
 
 

@@ -70,6 +70,7 @@ struct Runner
         c.mode = conf["mode"];
         c.hardRestart = conf["hard_restart"] == "1";
         c.legato = conf["legato"] == "1";
+        c.parkRelease = ! conf.count ("park") || conf["park"] == "1";
         c.knobsTarget = std::stoi (conf["target"]);
         auto prof = conf.count ("profile") ? conf["profile"] : std::string ("oxygen-49-mkv");
         std::string dir = prof == "test-all" ? MSID_TEST_PROFILES_DIR : MSID_PROFILES_DIR;

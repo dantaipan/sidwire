@@ -96,16 +96,23 @@ Batch SidState::snapshot (bool strictOrder, size_t* firstPhase)
         if (has (d, 7 * v + 4))
             ctrl |= bit (7 * v + 4);
     bool split = false;
-    if (strictOrder)
-        for (int v = 0; v < kNumVoices; ++v)
-        {
-            int c = 7 * v + 4;
-            // only rates (attack/decay, release) must land before the gate: the sustain level is
-            // first looked at when the attack ends, so it can ride in the same write after it
-            bool rateChanged = has (d, c + 1) || (has (d, c + 2) && ((regs[(size_t) c + 2] ^ committed[(size_t) c + 2]) & 0x0F));
-            if (has (ctrl, c) && rateChanged)
-                split = true;
-        }
+    DirtySet late = 0;   // a gate-on's $+6 waits for its gate (see sid.py snapshot)
+    for (int v = 0; v < kNumVoices; ++v)
+    {
+        int c = 7 * v + 4;
+        if (! has (ctrl, c))
+            continue;
+        bool gateOn = (regs[(size_t) c] & GATE) && ! (committed[(size_t) c] & GATE);
+        bool rel = has (d, c + 2) && ((regs[(size_t) c + 2] ^ committed[(size_t) c + 2]) & 0x0F);
+        // only rates (attack/decay, release) must land before the gate: the sustain level is
+        // first looked at when the attack ends, so it can ride in the same write after it. A
+        // gate-on's release goes after the gate: written before it, a release slower than the
+        // attack makes the 6581 wait up to 33 ms (ADSR delay bug)
+        if (strictOrder && (has (d, c + 1) || (rel && ! gateOn)))
+            split = true;
+        if (gateOn && has (d, c + 2))
+            late |= bit (c + 2);
+    }
     Batch writes;
     if (! split)
     {
@@ -116,15 +123,15 @@ Batch SidState::snapshot (bool strictOrder, size_t* firstPhase)
     else
     {
         auto staged = regs;
-        for (int v = 0; v < kNumVoices; ++v)
-            if (has (ctrl, 7 * v + 4))
-                staged[(size_t) (7 * v + 4)] = committed[(size_t) (7 * v + 4)];
-        DirtySet data = d & ~ctrl;
+        for (int off = 0; off < kNumRegs; ++off)
+            if (has (ctrl | late, off))
+                staged[(size_t) off] = committed[(size_t) off];
+        DirtySet data = d & ~ctrl & ~late;
         if (data)
             writes = chunks (data, kNumRegs, staged.data());
         if (firstPhase)
             *firstPhase = writes.size();
-        auto c = chunks (ctrl);
+        auto c = chunks (ctrl | late);
         writes.insert (writes.end(), c.begin(), c.end());
     }
     committed = regs;

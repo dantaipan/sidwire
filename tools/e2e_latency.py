@@ -3,7 +3,8 @@
 
 Drives a target through a virtual MIDI port, records the C64U audio with packet arrival
 times and finds each note's onset. The audio-stream delay is the same for every target,
-so differences between targets are real; absolute numbers include the stream's buffering.
+so differences between targets are real; the stream carries a note about 2 ms after the
+C64U's analog out (NOTES.md, "6581 ADSR delay").
 
   .venv/bin/python tools/e2e_latency.py python      # bridge.py
   .venv/bin/python tools/e2e_latency.py plugin      # SIDwire standalone app

@@ -221,14 +221,14 @@ TEST_CASE ("merged span: a gate waiting for its rates still comes second", "[flu
     fl.flush();
     auto w = t.take();
     REQUIRE (w.size() == 2);
-    // first: from SID 3's frequency to SID 6's release, the gate still off
+    // first: from SID 3's frequency to SID 6's attack/decay, the gate still off
     CHECK (w[0].address == 0xD440);
-    CHECK (w[0].data.size() == 0xA0 + 7 + 7 - 0x40);
+    CHECK (w[0].data.size() == 0xA0 + 7 + 6 - 0x40);
     CHECK ((w[0].data[0xA0 + 7 + 4 - 0x40] & GATE) == 0);
     CHECK ((w[0].data[0] | w[0].data[1] << 8) == 0x1234);
-    CHECK (w[0].data[0xA0 + 7 + 6 - 0x40] == 0x56);
-    // then the gate
-    CHECK (w[1] == Write { 0xD4A0 + 7 + 4, { GATE } });
+    CHECK (w[0].data[0xA0 + 7 + 5 - 0x40] == 0x34);
+    // then the gate, and the release after it (before a gate-on it would bring the ADSR delay)
+    CHECK (w[1] == Write { 0xD4A0 + 7 + 4, { GATE, 0x34, 0x56 } });
 }
 
 TEST_CASE ("merged span: only for SIDs next to each other", "[flusher]")

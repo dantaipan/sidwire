@@ -54,18 +54,18 @@ falls back to the REST API when it's off. See [Latency](#latency-what-to-expect)
 ## Latency: what to expect
 
 Short version: playing live through the C64U's own audio output feels like a hardware synth
-over MIDI, a few milliseconds behind your key. **Stream C64U audio** is for recording and
-monitoring in a DAW, not for tight live playing: it adds about 40 ms.
+over MIDI, about 4 ms behind your key. **Stream C64U audio** is for recording and monitoring
+in a DAW, not for tight live playing: it adds about 20 ms.
 
-All numbers were measured on a C64 Ultimate (firmware 1.2.1) on wired Ethernet; the details
-are in `NOTES.md`.
+All numbers were measured on a C64 Ultimate with two 6581s, on wired Ethernet; the details are
+in `NOTES.md`.
 
 | Step | Typical time | Notes |
 |---|---|---|
 | A SID register write reaches the chip | **≈ 1 ms** over the DMA service, **≈ 7 ms** over HTTP | HTTP is limited by the C64U's web server, not the network; Wi-Fi vs Ethernet made no difference to it |
-| Note on → the SID plays it (C64U's audio out) | **a few ms** (estimate: MIDI in + up to one 5 ms flush + the write above) | Not measured directly: that needs a cable from the C64U's output back into an audio input |
-| Note on → sound in the C64U's network audio stream | **≈ 40 ms** (DMA), ≈ 42 ms (HTTP) | Measured end to end; most of it is the stream's own buffering. The Python bridge and the plugin are within 1 ms of each other |
-| **Stream C64U audio** in the plugin | adds a **≈ 20 ms** buffer on top | So DAW monitoring of the C64 is roughly 40–60 ms behind the key |
+| Note on → the SID plays it (C64U's audio out) | **≈ 4 ms** over DMA, ≈ 6 ms over HTTP | Measured with the C64U's audio out cabled into an audio interface. About 1 note in 10 takes 33 ms longer: see [the SID's envelope](#the-sids-envelope-delay) |
+| Note on → sound in the C64U's network audio stream | **≈ 6 ms** (DMA) | The stream carries the sound about 2 ms after the audio out. The Python bridge and the C++ engine (plugin and app) measure the same |
+| **Stream C64U audio** in the plugin | adds a **≈ 20 ms** buffer on top | So DAW monitoring of the C64 is roughly 25–30 ms behind the key |
 | Turning a knob → the new value on the chip | usually a few ms; **25 ms** worst case | Worst case = both SIDs' cutoff changed every millisecond for 3 s (DMA) |
 
 Things that affect it:
@@ -81,7 +81,27 @@ Things that affect it:
   the C64U's network handling, so frame-exact chip tricks aren't what this is for.
 - **Recording the C64 into a DAW** with Stream C64U audio: the recorded track is late by the
   stream delay. SIDwire doesn't report a latency to the host yet, so nudge the recorded
-  audio earlier by about 40–60 ms, or record the C64U's analog output instead.
+  audio earlier by about 25–30 ms, or record the C64U's analog output instead.
+
+### The SID's envelope delay
+
+A SID starts a note's attack only when its envelope's internal rate counter reaches the attack
+rate. If the rate before the note was slower (the release of the last note), the counter is
+usually already past that point and has to go all the way round first: up to 33 ms. With the
+default patch (attack 0, release 4) that used to hold back nearly every note: note on → audio
+out measured 37 ms on 31 of 32 notes.
+
+SIDwire now sets a voice's release to 0 once its last note has died away, and puts the patch's
+release back in the same write as the next note's gate, just after it. Release tails sound as
+before, and the same test measures 4 ms. (`[engine] park_release = false` in `config.toml`
+turns this off in the Python bridge.) What it can't fix:
+
+- **A voice played again before its release is over** still waits. That's a fast mono line or
+  arpeggio on one voice: 5 notes a second with release 4 measured ≈ 38 ms. Poly playing gives
+  each new note the voice released longest ago, so it mostly gets a rested one.
+- **About 1 note in 10 with attack 0.** Attack 0 and release 0 share the chip's fastest rate,
+  and a gate that lands on the counter's last step seems to miss it. With attack 1 or slower,
+  none of 48 notes waited.
 
 ## Getting the code
 
@@ -187,7 +207,7 @@ To use it:
    for a note stuck because its note-off got lost.
 5. **Stream C64U audio** plays the C64U's network audio stream out of SIDwire, so you hear
    the real SIDs through your audio interface and a DAW can record them on the plugin's track.
-   It adds roughly 30–40 ms on top of the C64U's own output, so for playing live the C64U's
+   It adds roughly 20 ms on top of the C64U's own output, so for playing live the C64U's
    audio out is snappier. The C64U streams to one app at a time: this takes the stream over
    from any other.
 

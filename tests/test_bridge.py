@@ -41,8 +41,9 @@ def test_init_patch():
     assert st.regs[0x18] & 0xF0 == sid.LP
     for v in range(3):
         assert st.get_control(v) == sid.PULSE
-        assert st.get_adsr(v) == (0, 9, 10, 4)
+        assert st.get_adsr(v) == (0, 9, 10, 0)     # resting voices: release parked at 0
         assert st.get_pulse_width(v) == 2048
+    assert e.patch["release"] == 4
 
 
 def test_three_note_chord_uses_three_voices():
@@ -123,7 +124,7 @@ def test_cc_map():
     cc(e, 71, 127); assert st.regs[0x17] >> 4 == 15
     cc(e, 1, 64);   assert st.get_pulse_width(2) == round(64 / 127 * 4095)
     cc(e, 73, 127); cc(e, 75, 0); cc(e, 76, 64); cc(e, 72, 32)
-    assert st.get_adsr(1) == (15, 0, 8, 4)
+    assert st.get_adsr(1) == (15, 0, 8, 0) and e.patch["release"] == 4   # parked: 0 on the chip
     cc(e, 7, 40);   assert st.get_volume() == 5
     cc(e, 99, 10)   # unmapped: ignored
 
@@ -265,3 +266,31 @@ def test_config_local_overrides(tmp_path):
     (tmp_path / "config.local.toml").write_text('[device]\nhost = "10.0.0.5"\n')
     dev = load_config(tmp_path / "config.toml")["device"]
     assert dev["host"] == "10.0.0.5" and dev["video"] == "PAL"
+
+
+def test_release_parked_while_resting_and_restored_after_the_gate():
+    # the 6581's ADSR delay: a gate-on waits up to 33 ms when the release before it is slower
+    # than the attack, so a resting voice keeps release 0 and a note-on brings R4 back after its gate
+    e, st, fl, t = make()
+    clock = [10.0]
+    e.now = lambda: clock[0]
+    on(e, 60, 127); fl.flush()
+    assert t.writes == [(0xD400, bytes([*note_to_sid(60).to_bytes(2, "little"), 0, 8, 0x41, 0x09, 0xA4]))]
+    off(e, 60); clock[0] += 0.1; e.service(); fl.flush(); t.writes.clear()
+    assert st.get_adsr(0)[3] == 4                 # still releasing: the tail keeps R4
+    clock[0] += 0.1; e.service(); fl.flush()      # R4 release over (0.114 s * 1.2 + 0.05)
+    assert st.get_adsr(0)[3] == 0 and st.get_freq(0) == 0
+    cc(e, 72, 127)                                # a release change while parked waits
+    assert e.patch["release"] == 15 and st.get_adsr(0)[3] == 0
+    t.writes.clear(); on(e, 62, 127); fl.flush()
+    assert len(t.writes) == 1 and t.writes[0][1][4:] == b"\x41\x09\xaf"   # gate, then R15
+
+
+def test_park_release_off_keeps_the_patch_release():
+    cfg = copy.deepcopy(DEFAULTS)
+    cfg["engine"]["park_release"] = False
+    st = SidState(0xD400)
+    fl = Flusher(DryRunTransport(echo=False), [st])
+    e = Engine(fl, cfg, profile=load_profile("oxygen-49-mkv"))
+    e.init_chip()
+    assert st.get_adsr(0) == (0, 9, 10, 4)

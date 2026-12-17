@@ -33,6 +33,9 @@ strict_order = true        # split ADSR/control writes when both change together
 hard_restart = false       # gate-off + zero ADSR before each re-gate (ADSR-bug workaround)
 mute_after_release = true  # stop a voice's oscillator once its release is over (the 6581 leaks
                            # a faint hum at the last note's pitch otherwise)
+park_release = true        # set a voice's release to 0 once its release is over, until its next note
+                           # (the 6581 holds a note back up to 33 ms when the release before it is
+                           # slower than the attack)
 velocity = "sustain"       # how hard you play: "sustain" = each note's sustain level (the attack
                            # peak is always full, so it shapes the body of the note), "volume" =
                            # master volume (shared by all notes on a SID, so only a note or chord

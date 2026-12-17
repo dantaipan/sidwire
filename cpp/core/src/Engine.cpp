@@ -958,6 +958,14 @@ int Engine::sustainFor (const Part& part, int sidIndex, int voice) const
     return (int) pyRound (part.patch.sustain * (it != slotAt.end() ? it->second->vel : 1.0));
 }
 
+int Engine::releaseFor (const Part& part, int sidIndex, int voice) const
+{
+    auto it = slotAt.find ({ sidIndex, voice });
+    if (cfg.parkRelease && it != slotAt.end() && it->second->parked)
+        return 0;
+    return part.patch.release;
+}
+
 int Engine::volumeFor (const Part& part) const
 {
     // Unison over more than 2 SIDs: every voice plays the note, starting in phase, so the SIDs add
@@ -1024,7 +1032,7 @@ void Engine::applyPatch (Part& part, const PatchUpdate& u, bool force)
             if (force || u.pulseWidth)
                 st.setPulseWidth (v, p.pulseWidth);
             if (force || u.hasAdsr())
-                st.setAdsr (v, p.attack, p.decay, sustainFor (part, i, v), p.release);
+                st.setAdsr (v, p.attack, p.decay, sustainFor (part, i, v), releaseFor (part, i, v));
             if (force || u.filterVoices || u.filterMode)
                 // routing a voice into the filter with no mode selected silences it
                 st.setFilterRoute (v, p.filterVoices && p.filterMode != "off");
@@ -1297,10 +1305,12 @@ void Engine::startVoice (Part& part, Slot& slot, int note, std::optional<int> ve
         fl.gate (slot.sid, v, false);
         fl.barrier();
     }
+    slot.parked = false;
     {
         auto e = fl.edit();
         st.setNote (v, note, part.bend + pitchOffset (part, slot));
-        st.setAdsr (v, {}, {}, sustainFor (part, slot.sid, v));   // before the gate (flush order)
+        // the sustain level rides with the gate; a parked release comes back after it (flush order)
+        st.setAdsr (v, {}, {}, sustainFor (part, slot.sid, v), p.release);
         if (fxActive && fx.filterEnv)   // the filter sweep starts with the note
         {
             auto& en = env[(size_t) slot.sid];
@@ -1337,13 +1347,16 @@ void Engine::service()
         arpService (t);
     echoService (t);
     envService (t);
-    if (! cfg.muteAfterRelease)
+    if (! cfg.muteAfterRelease && ! cfg.parkRelease)
         return;
     for (auto& part : parts)
     {
         double doneAfter = kReleaseS[std::clamp (part.patch.release, 0, 15)] * 1.2 + 0.05;
         for (auto& s : part.slots)
-            if (! s.gated && s.note && t - s.offAt >= doneAfter)
+        {
+            if (s.gated || t - s.offAt < doneAfter)
+                continue;
+            if (cfg.muteAfterRelease && s.note)
             {
                 {
                     auto e = fl.edit();
@@ -1351,6 +1364,13 @@ void Engine::service()
                 }
                 s.note.reset();
             }
+            if (cfg.parkRelease && ! s.parked)   // silent: release 0 until the next gate-on
+            {
+                s.parked = true;
+                auto e = fl.edit();
+                fl.states[(size_t) s.sid].setAdsr (s.voice, {}, {}, {}, 0);
+            }
+        }
     }
 }
 
@@ -1549,7 +1569,7 @@ void Engine::setParam (Part& part, Param p, double norm)
                 case Param::Attack:  for (int v = 0; v < kNumVoices; ++v) st.setAdsr (v, value); break;
                 case Param::Decay:   for (int v = 0; v < kNumVoices; ++v) st.setAdsr (v, {}, value); break;
                 case Param::Sustain: for (int v = 0; v < kNumVoices; ++v) st.setAdsr (v, {}, {}, sustainFor (part, i, v)); break;
-                case Param::Release: for (int v = 0; v < kNumVoices; ++v) st.setAdsr (v, {}, {}, {}, value); break;
+                case Param::Release: for (int v = 0; v < kNumVoices; ++v) st.setAdsr (v, {}, {}, {}, releaseFor (part, i, v)); break;
                 case Param::Volume:  st.setVolume (volumeFor (part)); break;
             }
         }

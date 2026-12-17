@@ -29,18 +29,19 @@ PRESETS = load_presets(ROOT / "presets.toml")
 class Scenario:
     def __init__(self, name: str, nsids=2, layout="poly", mode="poly", hard_restart=0,
                  legato=1, strict=1, presets=1, target=0, channel=0, vel="sustain", vamt=100,
-                 profile="oxygen-49-mkv", arate="1/16", apat="up", aoct=1, agate=50, bpm=120, detune=8):
+                 profile="oxygen-49-mkv", arate="1/16", apat="up", aoct=1, agate=50, bpm=120, detune=8, park=1):
         self.name = name
         self.conf = dict(nsids=nsids, layout=layout, mode=mode, hard_restart=hard_restart,
                          legato=legato, strict=strict, presets=presets, target=target, channel=channel,
                          vel=vel, vamt=vamt, profile=profile, arate=arate, apat=apat.replace(" ", "_"),
-                         aoct=aoct, agate=agate, bpm=bpm, detune=detune)
+                         aoct=aoct, agate=agate, bpm=bpm, detune=detune, park=park)
         cfg = copy.deepcopy(DEFAULTS)
         cfg["engine"].update(layout=layout, mode=mode, hard_restart=bool(hard_restart),
                              legato=bool(legato), strict_order=bool(strict),
                              velocity=vel, velocity_amount=vamt / 100)
         cfg["engine"]["knobs_target"] = "all" if target == 0 else target
         cfg["engine"]["unison_detune"] = detune
+        cfg["engine"]["park_release"] = bool(park)
         cfg["arp"].update(rate=arate, pattern=apat, octaves=aoct, gate=agate / 100, bpm=bpm)
         prof = load_profile(profile, [ROOT / "tests" / "profiles"]).with_channel(channel)
         self.t = DryRunTransport(echo=False)
@@ -172,6 +173,14 @@ def handwritten() -> list[str]:
         "off 0 60", "flush", "clock 1600", "service", "flush", "clock 1690", "service", "flush",
         "bend 0 4000", "flush", "off 0 64", "cc 0 72 127", "clock 2000", "service", "flush",
         "clock 30000", "service", "flush", "on 0 60 100", "flush").finish())
+    for park in (1, 0):
+        S.append(Scenario(f"park_release_{'on' if park else 'off'}", park=park).run(
+            "init", "flush", "clock 1000", "on 0 60 100", "flush", "clock 1300", "off 0 60", "flush",
+            "clock 1400", "service", "flush", "clock 1500", "service", "flush",   # R4: parked at ~1.19 s
+            "cc 0 72 64", "flush", "on 0 62 100", "flush",                         # release knob while parked
+            "cc 0 73 20", "on 0 64 100", "flush",                                  # attack change + gate-on: split
+            "off 0 62", "off 0 64", "clock 3000", "service", "flush",
+            "on 0 65 100", "on 0 67 100", "on 0 69 100", "on 0 71 100", "flush").finish())
     S.append(Scenario("velocity_sustain").run(
         "init", "flush", "on 0 60 127", "on 0 64 64", "on 0 67 1", "flush", "cc 0 76 127", "flush",
         "off 0 64", "on 0 72 100", "flush", "prog 0 2", "on 0 74 20").finish())

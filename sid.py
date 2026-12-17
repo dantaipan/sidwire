@@ -130,23 +130,33 @@ class SidState:
         level alone rides along: the SID first looks at it when the attack
         ends, and one write instead of two halves the time a step spends on
         the wire over HTTP.
+
+        A gate-on is the exception for the release: its $+6 goes *after* the
+        gate (in the same write, or with the control registers when the batch
+        splits). The release isn't looked at until the gate goes off, and a
+        release slower than the attack written before a gate-on makes the
+        6581 wait up to 33 ms to start the note (the ADSR delay bug: see the
+        engine's park_release).
         """
         d = self.take_dirty()
         if not d:
             return []
         ctrl = {7 * v + 4 for v in range(NUM_VOICES)} & d
+        gate_on = {c for c in ctrl if self.regs[c] & GATE and not self.committed[c] & GATE}
+        rel = {c for c in ctrl if c + 2 in d and (self.regs[c + 2] ^ self.committed[c + 2]) & 0x0F}
         # only rates (attack/decay, release) must land before the gate: the sustain level is
         # first looked at when the attack ends, so it can ride in the same write after it
-        split = strict_order and any(c + 1 in d or (c + 2 in d and (self.regs[c + 2] ^ self.committed[c + 2]) & 0x0F)
-                                     for c in ctrl)
+        split = strict_order and any(c + 1 in d or (c in rel and c not in gate_on) for c in ctrl)
         if not split:
             writes = self.chunks(d)
         else:
+            late = {c + 2 for c in gate_on if c + 2 in d}   # a gate-on's $+6 waits for its gate
             staged = bytearray(self.regs)
-            for c in ctrl:
+            for c in ctrl | late:
                 staged[c] = self.committed[c]
-            writes = self.chunks(d - ctrl, src=staged) if d - ctrl else []
-            writes += self.chunks(ctrl)
+            first = d - ctrl - late
+            writes = self.chunks(first, src=staged) if first else []
+            writes += self.chunks(ctrl | late)
         self.committed[:] = self.regs
         return writes
 
