@@ -3,6 +3,7 @@
 // the shared instance lock and state round trips.
 #include "FakeC64U.h"
 #include "LocalNetwork.h"
+#include "SetupPage.h"
 #include "Migration.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
@@ -106,7 +107,7 @@ TEST_CASE ("plugin connects and writes the init patch to both SIDs", "[plugin]")
     Rig r;
     CHECK (r.fake.at (0xD404) == 0x40);       // pulse, gate off
     CHECK (cutoffAt (r.fake) == 2047);
-    CHECK (r.proc.bridge().status().voices.size() == 6);
+    CHECK (waitFor ([&] { return r.proc.bridge().status().voices.size() == 6; }));
 }
 
 TEST_CASE ("host parameter moves reach the SID", "[plugin]")
@@ -273,6 +274,65 @@ TEST_CASE ("DMA is the default and falls back to HTTP when the service is off", 
     CHECK (waitFor ([&] { return fake.at (0xD418) == 0x1F; }));
 }
 
+TEST_CASE ("setup: more settings opens by itself when a USBSID-Pico is attached", "[plugin]")
+{
+    const auto real = SetupPage::usbsidAttached;
+    for (bool attached : { false, true })
+    {
+        SetupPage::usbsidAttached = [attached] { return attached; };
+        SidBridgeProcessor proc;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+        auto* via = findById (*ed, "via");
+        REQUIRE (via != nullptr);
+        pump (500);
+        CHECK (via->isVisible() == attached);
+    }
+    SetupPage::usbsidAttached = real;
+}
+
+TEST_CASE ("setup: USB mode has no Find, and the board serials do not take over the C64U address", "[plugin]")
+{
+    const auto real = SetupPage::usbsidAttached;
+    SetupPage::usbsidAttached = [] { return false; };
+    SidBridgeProcessor proc;
+    BridgeSettings s;
+    s.host = "192.168.1.64";
+    s.transport = "usbsid";
+    s.enabled = false;
+    proc.bridge().setSettings (s);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    auto* find = findById (*ed, "find");
+    auto* host = dynamic_cast<juce::TextEditor*> (findById (*ed, "host"));
+    REQUIRE (find != nullptr);
+    REQUIRE (host != nullptr);
+    dynamic_cast<SidBridgeEditor*> (ed.get())->showTab (SidBridgeEditor::Tab::setup);
+    pump (500);
+    CHECK_FALSE (find->isVisible());
+    CHECK (host->getText().isEmpty());
+    s.transport = "http";
+    proc.bridge().setSettings (s);
+    CHECK (waitFor ([&] { return find->isVisible(); }));
+    CHECK (host->getText() == "192.168.1.64");
+    SetupPage::usbsidAttached = real;
+}
+
+TEST_CASE ("setup: the knobs switch offers every SID", "[plugin]")
+{
+    FakeC64U fake;
+    SidBridgeProcessor proc;
+    BridgeSettings s;
+    s.host = "127.0.0.1:" + juce::String (fake.port);
+    s.transport = "http";
+    s.bases = "D400,D420,D440,D460";
+    s.encoderPort = "-";
+    proc.bridge().setSettings (s);
+    std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
+    auto* many = dynamic_cast<juce::ComboBox*> (findById (*ed, "targetMany"));
+    REQUIRE (many != nullptr);
+    dynamic_cast<SidBridgeEditor*> (ed.get())->showTab (SidBridgeEditor::Tab::setup);   // only the shown tab refreshes
+    CHECK (waitFor ([&] { return many->getNumItems() == 5 && many->isVisible(); }, 4000));   // All + 4 SIDs
+}
+
 TEST_CASE ("editor lists MIDI inputs, including ones that appear after it opened", "[plugin]")
 {
     SidBridgeProcessor proc;
@@ -291,7 +351,8 @@ TEST_CASE ("editor lists MIDI inputs, including ones that appear after it opened
     SKIP ("Windows has no virtual MIDI ports to test with");
    #endif
     auto port = juce::MidiOutput::createNewDevice ("MSID Editor Port Test");   // a new MIDI source
-    REQUIRE (port != nullptr);
+    if (port == nullptr)
+        SKIP ("this machine cannot create virtual MIDI ports");
     CHECK (waitFor ([&] { return lists ("MSID Editor Port Test"); }, 4000));
 }
 
@@ -1138,7 +1199,8 @@ TEST_CASE ("profiles: the controls port comes from the profile when set to auto"
     SKIP ("Windows has no virtual MIDI ports to test with");
    #endif
     auto out = juce::MidiOutput::createNewDevice ("MSID Auto Controls");
-    REQUIRE (out != nullptr);
+    if (out == nullptr)
+        SKIP ("this machine cannot create virtual MIDI ports");
     pump (300);
     up.write ("knobs.toml", "name = \"Knobs\"\n[ports]\ncontrols = \"MSID Auto Controls\"\n"
                             "[[control]]\nport = \"controls\"\ncc = 16\nmode = \"relative-signed\"\nsteps = 16\nparam = \"resonance\"\n");
@@ -1343,7 +1405,8 @@ TEST_CASE ("standalone: an empty notes port opens the profile's notes port by it
     SKIP ("Windows has no virtual MIDI ports to test with");
    #endif
     auto keys = juce::MidiOutput::createNewDevice ("MSID Standalone Keys");
-    REQUIRE (keys != nullptr);
+    if (keys == nullptr)
+        SKIP ("this machine cannot create virtual MIDI ports");
     pump (300);
     up.write ("keys.toml", "name = \"Keys\"\n[ports]\nnotes = \"MSID Standalone Keys\"\n");
     FakeC64U fake;
@@ -1888,7 +1951,7 @@ TEST_CASE ("Voices 24: the C64U plays 8 UltiSIDs while connected, and is put bac
         s.enabled = false;
         proc.bridge().setSettings (s);
         CHECK (waitFor ([&] { return asShipped (fake); }));
-        CHECK (sidrestore::load (keyOf (fake)).empty());
+        CHECK (waitFor ([&] { return sidrestore::load (keyOf (fake)).empty(); }));   // cleared after the C64U took the put-back
     }
     {
         SidBridgeProcessor proc;   // and on quit

@@ -2,7 +2,10 @@
 #include "LocalNetwork.h"
 #include "Migration.h"
 
+#include <msid/UsbSidTransport.h>
+
 #include <cstring>
+#include <set>
 
 using namespace msid;
 using namespace ui::colours;
@@ -13,6 +16,8 @@ constexpr auto kAudioOutLabel = "Audio output (for Stream C64U audio)";
 const juce::String kArrow (juce::CharPointer_UTF8 (" \xe2\x86\x92 "));
 const juce::String kDot (juce::CharPointer_UTF8 (" \xc2\xb7 "));
 } // namespace
+
+std::function<bool()> SetupPage::usbsidAttached = [] { return ! UsbSidTransport::enumerate().empty(); };
 
 SetupPage::SetupPage (SidBridgeProcessor& p) : proc (p)
 {
@@ -62,16 +67,17 @@ SetupPage::SetupPage (SidBridgeProcessor& p) : proc (p)
     find.onClick = [this] { startFind(); };
     addAndMakeVisible (find);
     more.setComponentID ("more");
-    more.setColour (juce::TextButton::textColourOffId, link);
-    more.getProperties().set ("border", 0);
-    more.setColour (juce::TextButton::buttonColourId, juce::Colours::transparentBlack);
+    more.getProperties().set ("border", (int) selBorder.getARGB());
+    more.setColour (juce::TextButton::buttonColourId, selBg);
+    more.setColour (juce::TextButton::textColourOffId, selText);
     more.onClick = [this] { showMore = ! showMore; showMoreState(); resized(); };
     showMoreState();
     more.setTooltip ("Network password, SID addresses, DMA or HTTP, PAL or NTSC");
     addAndMakeVisible (more);
+    via.setComponentID ("via");
     via.onChange = [this] (int) { pushSettings(); };
     video.onChange = [this] (int) { pushSettings(); };
-    via.setTooltip ("DMA needs \"Ultimate DMA Service\" on in the C64U's Network Settings; without it SIDwire uses HTTP by itself");
+    via.setTooltip ("DMA needs \"Ultimate DMA Service\" on in the C64U's Network Settings; without it SIDwire uses HTTP by itself. USB plays USBSID-Pico boards: the address field then holds board serials (empty = every board).");
     addAndMakeVisible (via);
     addAndMakeVisible (video);
     voices.setComponentID ("voices");
@@ -116,8 +122,10 @@ SetupPage::SetupPage (SidBridgeProcessor& p) : proc (p)
 
     // 3: how you play
     layout.onChange = [this] (int) { pushSettings(); };
+    target.setComponentID ("target");
     target.onChange = [this] (int) { pushSettings(); };
     target.setTooltip ("In split layout: which SID the controls-port knobs and the pads change");
+    targetMany.setComponentID ("targetMany");
     targetMany.setTooltip ("In split layout: which SID the controls-port knobs and the pads change");
     targetMany.onChange = [this] { pushSettings(); };
     for (auto* c : std::initializer_list<juce::Component*> { &layout, &target })
@@ -317,10 +325,11 @@ void SetupPage::showSidCount (int sids)
 void SetupPage::loadSettings()
 {
     auto s = proc.bridge().getSettings();
-    host.setText (s.host, false);
+    applyMode (s.transport == "usbsid");
+    host.setText (usbMode ? s.usbSerials : s.host, false);
     password.setText (s.password, false);
     bases.setText (s.bases.equalsIgnoreCase ("auto") ? juce::String() : s.bases, false);   // empty = auto
-    via.setSelected (s.transport == "http" ? 1 : 0);
+    via.setSelected (s.transport == "usbsid" ? 2 : s.transport == "http" ? 1 : 0);
     video.setSelected (s.video == "NTSC" ? 1 : 0);
     layout.setSelected (s.layout == "split" ? 1 : 0);
     voices.setSelected (s.voices == "24" ? 1 : s.voices == "30" ? 2 : 0);
@@ -338,10 +347,10 @@ void SetupPage::loadSettings()
 void SetupPage::pushSettings()
 {
     auto s = proc.bridge().getSettings();   // keeps what this page doesn't show
-    s.host = host.getText().trim();
+    (usbMode ? s.usbSerials : s.host) = host.getText().trim();   // what the box showed, before a mode change
     s.password = password.getText();
     s.bases = bases.getText().trim().isEmpty() ? juce::String ("auto") : bases.getText().trim();
-    s.transport = via.selected() == 1 ? "http" : "dma";
+    s.transport = via.selected() == 2 ? "usbsid" : via.selected() == 1 ? "http" : "dma";
     s.video = video.selected() == 1 ? "NTSC" : "PAL";
     s.layout = layout.selected() == 1 ? "split" : "poly";
     s.voices = voices.selected() == 1 ? "24" : voices.selected() == 2 ? "30" : "mapped";
@@ -423,11 +432,54 @@ void SetupPage::choosePresetsFile()
 void SetupPage::autoFindIfNeeded()
 {
     auto s = proc.bridge().getSettings();
-    if (! s.setupDone && s.host.trim().isEmpty() && ! proc.bridge().findState().running)
+    if (s.transport != "usbsid" && ! s.setupDone && s.host.trim().isEmpty() && ! proc.bridge().findState().running)
     {
         autoUse = true;
         startFind();
     }
+}
+
+void SetupPage::visibilityChanged()
+{
+    if (! isVisible())
+        usbsidProbed = false;
+}
+
+// USB boards are set up under "More settings": open it once when one is attached
+void SetupPage::openForUsbsid()
+{
+    if (usbsidSeen || usbsidProbed || ! isVisible())
+        return;
+    usbsidProbed = true;
+    if (! usbsidAttached())
+        return;
+    usbsidSeen = true;
+    showMore = true;
+    resized();
+}
+
+// card 1 asks for other things over USB than over the network
+void SetupPage::applyMode (bool usb)
+{
+    if (usb == usbMode)
+        return;
+    usbMode = usb;
+    const auto s = proc.bridge().getSettings();
+    c64.setHeading (usb ? "Your USBSID-Pico" : "Your C64 Ultimate");
+    addressLabel.setText (usb ? "Board serials" : "Address", juce::dontSendNotification);
+    host.setTextToShowWhenEmpty (usb ? "empty = every board" : "192.168.x.x", label);
+    host.setText (usb ? s.usbSerials : s.host, false);
+    host.repaint();
+    find.setVisible (! usb);
+    foundButtons.clear();
+    found.clear();
+    findText.setText (usb ? "Plays over USB, no network needed. Leave the serials empty to use every attached board."
+                          : "Press Find to search your network, or type the address shown in the C64U's network menu.",
+                      juce::dontSendNotification);
+    const bool audio = standalone::deviceManager() != nullptr && ! usb;   // only the C64U streams audio
+    audioOutLabel.setVisible (audio);
+    audioOut.setVisible (audio);
+    resized();
 }
 
 void SetupPage::startFind()
@@ -510,25 +562,36 @@ void SetupPage::refresh (const BridgeStatus& st)
                 fillProfiles();
         }
     }
+    applyMode (proc.bridge().getSettings().transport == "usbsid");
     auto f = proc.bridge().findState();
-    showFound (f);
+    if (! usbMode)
+        showFound (f);
     if (findWasRunning && f.finished)
     {
         findWasRunning = false;
         int usable = 0;
         for (auto& d : f.found)
             usable += d.locked ? 0 : 1;
-        if (autoUse && f.found.size() == 1 && usable == 1 && host.getText().trim().isEmpty())
+        if (! usbMode && autoUse && f.found.size() == 1 && usable == 1 && host.getText().trim().isEmpty())
             useDevice (f.found[0]);   // first run, exactly one: just use it
         autoUse = false;
     }
 
     auto s = proc.bridge().getSettings();
-    if (! host.hasKeyboardFocus (true) && host.getText().trim() != s.host)
-        host.setText (s.host, false);
+    const auto& address = usbMode ? s.usbSerials : s.host;
+    if (! host.hasKeyboardFocus (true) && host.getText().trim() != address)
+        host.setText (address, false);
+    if (usbMode && st.state == BridgeStatus::State::connected)   // reconnects keep the last count
+    {
+        std::set<int> sids;
+        for (auto& v : st.voices)
+            sids.insert (v.base);
+        showSidCount (juce::jmax (2, (int) sids.size(), s.knobsTarget));
+    }
     bool connected = st.state == BridgeStatus::State::connected;
     c64.setStep (1, connected);
     keyboard.setStep (2, connected);
+    openForUsbsid();
     connectButton.setButtonText (s.enabled ? "Disconnect" : "Connect");
     showMoreState();
 
@@ -577,9 +640,10 @@ void SetupPage::refresh (const BridgeStatus& st)
     bool nowReady = connected;
     bool blocked = ! connected && st.lanBlocked;
     readyTitle = connected ? juce::String ("Ready to play") : blocked ? localnet::headline() : juce::String ("Not connected yet");
-    readyLine = connected ? "Connected to " + s.host + ". Play a key: the voices light up on the Play tab."
+    readyLine = connected ? "Connected to " + (usbMode ? juce::String ("your USBSID-Pico") : s.host) + ". Play a key: the voices light up on the Play tab."
               : blocked   ? localnet::whatToDo()
-                          : (st.message.isNotEmpty() ? st.message : juce::String ("Enter your C64U's address or press Find."));
+                          : st.message.isNotEmpty() ? st.message
+                          : juce::String (usbMode ? "Plug in a USBSID-Pico and press Connect." : "Enter your C64U's address or press Find.");
     if (blocked != lanBlocked)
     {
         lanBlocked = blocked;
@@ -661,8 +725,11 @@ void SetupPage::resized()
     addressLabel.setBounds (c.removeFromTop (16));
     c.removeFromTop (4);
     auto row = c.removeFromTop (36);
-    find.setBounds (row.removeFromRight (76));
-    row.removeFromRight (6);
+    if (! usbMode)
+    {
+        find.setBounds (row.removeFromRight (76));
+        row.removeFromRight (6);
+    }
     host.setBounds (row);
     c.removeFromTop (8);
     auto bottom = c.removeFromBottom (34);
@@ -678,7 +745,7 @@ void SetupPage::resized()
             c.removeFromTop (4);
         }
         c.removeFromTop (4);
-        more.setBounds (c.removeFromTop (24));
+        more.setBounds (c.removeFromTop (30));
         c64Info.setBounds (c.removeFromBottom (56));
         for (auto* comp : std::initializer_list<juce::Component*> { &passwordLabel, &password, &basesLabel, &bases, &viaLabel, &via, &videoLabel, &video,
                                                                     &voicesLabel, &voices })
@@ -692,13 +759,18 @@ void SetupPage::resized()
         c64Info.setVisible (false);
         for (auto& b : foundButtons)
             b->setVisible (false);
-        more.setBounds (c.removeFromTop (24));
-        for (auto* comp : std::initializer_list<juce::Component*> { &passwordLabel, &password, &basesLabel, &bases, &viaLabel, &via, &videoLabel, &video,
-                                                                    &voicesLabel, &voices })
+        more.setBounds (c.removeFromTop (30));
+        c.removeFromTop (8);
+        for (auto* comp : std::initializer_list<juce::Component*> { &viaLabel, &via, &videoLabel, &video })
             comp->setVisible (true);
-        place (c, passwordLabel, password);
-        place (c, basesLabel, bases);
-        place (c, voicesLabel, voices, 30);
+        for (auto* comp : std::initializer_list<juce::Component*> { &passwordLabel, &password, &basesLabel, &bases, &voicesLabel, &voices })
+            comp->setVisible (! usbMode);
+        if (! usbMode)
+        {
+            place (c, passwordLabel, password);
+            place (c, basesLabel, bases);
+            place (c, voicesLabel, voices, 30);
+        }
         auto halves = c.removeFromTop (50);
         auto left = halves.removeFromLeft (halves.getWidth() / 2 - 4);
         halves.removeFromLeft (8);

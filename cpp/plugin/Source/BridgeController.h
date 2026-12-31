@@ -35,6 +35,7 @@
 struct BridgeSettings
 {
     juce::String host, password;
+    juce::String usbSerials;              // transport usbsid: board serials, comma separated ("" = every board)
     juce::String layout = "poly";        // poly | split
     juce::String mode = "poly";          // poly | mono
     juce::String bases = "auto";         // "auto" = what the C64U has mapped; else SID base addresses (hex, comma separated)

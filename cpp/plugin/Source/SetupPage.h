@@ -16,10 +16,13 @@ public:
     void refresh (const BridgeStatus&);
     /// First run: search the network by itself when no address is set yet.
     void autoFindIfNeeded();
+    /// Is a USBSID-Pico attached? "More settings" opens by itself on the first yes, probed once per Setup open. Tests replace it.
+    static std::function<bool()> usbsidAttached;
     std::function<void()> onStartPlaying;
     std::function<void()> onAbout;
 
     void resized() override;
+    void visibilityChanged() override;
     void paint (juce::Graphics&) override;
 
 private:
@@ -32,6 +35,8 @@ private:
     void fillProfiles();
     juce::String selectedProfile() const;
     void startFind();
+    void openForUsbsid();
+    void applyMode (bool usb);     // card 1 for USBSID-Pico boards or a C64 Ultimate
     void showFound (const BridgeController::FindState&);
     void useDevice (const msid::FoundDevice&);
     void choosePresetsFile();
@@ -46,10 +51,13 @@ private:
     juce::TextButton find { "Find" }, more, connectButton;
     std::vector<std::unique_ptr<juce::TextButton>> foundButtons;
     std::vector<msid::FoundDevice> found;
-    ui::Segmented via { { "DMA", "HTTP" } }, video { { "PAL", "NTSC" } };
+    ui::Segmented via { { "DMA", "HTTP", "USB" } }, video { { "PAL", "NTSC" } };
     // 24 / 30: SIDwire splits the C64U's UltiSIDs into 8 SIDs while connected (BridgeSettings::voices)
     ui::Segmented voices { { "As mapped", "24 voices", "30 voices" } };
     bool showMore = false, findWasRunning = false, autoUse = false;
+    bool usbsidSeen = false;
+    bool usbMode = false;
+    bool usbsidProbed = false;   // probe runs once each time Setup opens
 
     // 2: keyboard
     juce::Label profileLabel { {}, "Profile" }, notePortLabel { {}, "Notes in" }, encoderPortLabel { {}, "Controls in" }, mappings;
