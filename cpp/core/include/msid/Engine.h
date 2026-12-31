@@ -269,6 +269,17 @@ public:
     std::recursive_mutex& mutex() { return engineMutex; }
     std::function<void (const std::string&)> log;
 
+    /// Optional observers, empty by default (no effect on register output). Called with the
+    /// engine mutex held: keep them short, no calls back into the engine.
+    std::function<void (int sid, int voice, int note, int velocity, bool on)> onNote;
+    std::function<void (int sid, double semitones)> onBend;   // once per SID of the part
+    std::function<void (int sid, const Patch&)> onPatch;      // once per SID, patch after the edit
+    std::function<void()> onPanic;
+    /// Raw input, fired before voice allocation. channel0 = input channel of the part (0-15, 0 if
+    /// omni). Pitch bend value is -8192..8191.
+    std::function<void (int channel0, int note, int velocity, bool on)> onRawNote;
+    std::function<void (int channel0, int value)> onRawBend;
+
 private:
     long long tick() { return ++clock; }
     void unmute (Part& part);

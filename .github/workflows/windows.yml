@@ -1,5 +1,7 @@
 # SIDwire on Windows: build and test every push; on a v* tag, make the installer and attach it
 # to the GitHub release (which the macOS release script creates with the disk image).
+# Installer also ships USBSID-Pico driver DLLs, taken from a driver release archive with a fixed
+# SHA-256 and loaded by SIDwire at run time to play USBSID-Pico boards.
 name: Windows
 
 on:
@@ -11,6 +13,11 @@ on:
 
 permissions:
   contents: write   # attach the installer to the release
+
+env:
+  DRIVER_REPO: LouDnl/USBSID-Pico-driver
+  DRIVER_VERSION: 2.3.0   # driver commit 33321902b2b9f3fa2011b49ade46b072b148df71
+  DRIVER_SHA256: 28c32142beefedd2cc4d540d2f97626d5542ce91038fdbed4cce12e310fab307
 
 concurrency:
   group: windows-${{ github.ref }}
@@ -43,6 +50,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: true
+      - name: Download USBSID-Pico driver DLLs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$env:DRIVER_VERSION" --repo $env:DRIVER_REPO --pattern "USBSID-Pico-driver-lib-windows-x86_64-$env:DRIVER_VERSION.zip" --dir driver-lib
+          if ($LASTEXITCODE) { throw "driver download failed" }
+          $zip = (Get-ChildItem driver-lib\*.zip).FullName
+          $sha = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+          if ($sha -ne $env:DRIVER_SHA256) { throw "driver archive has SHA-256 $sha, expected $env:DRIVER_SHA256" }
+          Expand-Archive -Path $zip -DestinationPath driver-lib\unpacked
+          $dir = (Get-ChildItem driver-lib\unpacked -Directory | Select-Object -First 1).FullName
+          "USBSID_DRIVER_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Inno Setup
         shell: pwsh
         run: |

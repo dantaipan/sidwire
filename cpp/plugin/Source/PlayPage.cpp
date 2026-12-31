@@ -592,7 +592,11 @@ void PlayPage::paintOverChildren (juce::Graphics& g)
     g.drawText ("Not connected yet", r.withTrimmedBottom (r.getHeight() / 2 + 10), juce::Justification::centredBottom);
     g.setColour (dim);
     g.setFont (ui::font (ui::type::body));
-    g.drawText ("Find your C64 Ultimate on the Setup tab, then come back here to play.",
+    const auto transport = proc.bridge().getSettings().transport;
+    const bool usb = transport == "usbsid";
+    g.drawText (usb ? "Connect your USBSID-Pico on the Setup tab, then open Play."
+                : transport == "midi" ? "Choose a MIDI output on the Setup tab, then open Play."
+                    : "Find your C64 Ultimate on the Setup tab, then come back here to play.",
                 r.withTrimmedTop (r.getHeight() / 2 - 8).withHeight (20), juce::Justification::centred);
 }
 
